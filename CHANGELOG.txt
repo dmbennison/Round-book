@@ -4,6 +4,14 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.375
+  - Rust, Forest, Plum and Cherry are less monochrome and a little more muted. Their page, cards, text and borders are now close to
+    neutral with only a hint of the scheme's colour (before, all of them carried the header's colour, so everything looked one
+    shade), and the header and the contrasting accent are the colour: a softer clay-brown with steel blue (Rust), pine green
+    with ochre (Forest), aubergine with teal (Plum) and claret with indigo (Cherry). Light and dark mode both. Every pairing still
+    meets the readability targets noted in 06-settings-reports-a.js. Ocean, Slate, Lagoon and High contrast are unchanged
+  - Added a self-test that checks the text, accent, border and header contrast of every colour scheme, in light and dark mode
+
 Version 1.374
   - Added East Durham to the list of areas when you add an enquiry by hand (Sales > Enquiries > +), to match the new East Durham
     (DH6) page and form option on the website. Enquiries that come in from the website with that area already show correctly
