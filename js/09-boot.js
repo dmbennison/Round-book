@@ -765,6 +765,18 @@ async function runSelfTests(){
     eq('lastOf / lastDateOf: empty or missing lists give null', [lastOf([]), lastDateOf(null), lastDateOf([])], [null, null, null]);
   });
 
+  group('colour scheme contrast', () => {
+    Object.keys(THEMES).forEach(k => {
+      const t = THEMES[k];
+      [['light', t.light, t.blue], ['dark', t.dark, t.blueDark || t.blue]].forEach(([mode, p, acc]) => {
+        yes(k + ' ' + mode + ': text reads on the page and cards (7:1)', contrastRatio(p.ink, p.bg) >= 7 && contrastRatio(p.ink, p.surface) >= 7);
+        yes(k + ' ' + mode + ': secondary text reads (4.5:1)', contrastRatio(p.muted, p.bg) >= 4.5 && contrastRatio(p.muted, p.surface) >= 4.5);
+        yes(k + ' ' + mode + ': the accent reads (4.5:1)', contrastRatio(acc, p.bg) >= 4.5 && contrastRatio(acc, p.surface) >= 4.5);
+        yes(k + ' ' + mode + ': borders show (3:1 on the cards)', contrastRatio(p.line, p.surface) >= 3);
+      });
+      yes(k + ': white lettering reads on the header (7:1)', contrastRatio('#FFFFFF', t.navy) >= 7);
+    });
+  });
   group('enquiry notifications', () => {
     const k = enqKeyBytes('AQID-_8'); // url-safe base64 without padding -> 01 02 03 fb ff
     eq('push key decodes (url-safe, no padding)', Array.from(k), [1, 2, 3, 251, 255]);

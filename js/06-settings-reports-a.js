@@ -26,24 +26,24 @@ const THEMES = {
   slate: { name:'Slate', navy:'#2E3D4D', blue:'#99531D', blueDark:'#E3995A', glow:'#7C93AB',
     light:{ bg:'#ECECEA', surface:'#FAFAF8', ink:'#212427', muted:'#62656A', line:'#D6D6D2' },
     dark: { bg:'#101112', surface:'#1B1D1F', ink:'#ECEAE6', muted:'#A09D97', line:'#303234' } },
-  // RUST — brown-terracotta header on a warm-grey page with cream cards, and a clear cobalt-blue accent that contrasts with the clay.
-  rust: { name:'Rust', navy:'#933F1B', blue:'#1D5FA8', blueDark:'#7DB4F2', glow:'#C8704A', tint:0.45, orb:0.6,
+  // RUST — muted clay-brown header on a warm-grey page with cream cards, and a steel-blue accent that contrasts with the clay.
+  rust: { name:'Rust', navy:'#844731', blue:'#2A5F99', blueDark:'#8DB5E0', glow:'#C8704A', tint:0.45, orb:0.6,
     light:{ bg:'#F1EEEA', surface:'#FFFCF8', ink:'#33201A', muted:'#6F5A50', line:'#E1DAD1' },
     dark: { bg:'#151210', surface:'#1F1B18', ink:'#F3E9DD', muted:'#B49C8A', line:'#38302B' } },
-  // FOREST — rich green header on a soft stone page with off-white cards, and a golden ochre accent against the green.
-  forest: { name:'Forest', navy:'#0F6338', blue:'#7A5806', blueDark:'#E8B94C', glow:'#35A667', tint:0.45, orb:0.6,
+  // FOREST — muted pine-green header on a soft stone page with off-white cards, and a golden ochre accent against the green.
+  forest: { name:'Forest', navy:'#295F44', blue:'#775A12', blueDark:'#DDB95E', glow:'#35A667', tint:0.45, orb:0.6,
     light:{ bg:'#EEF0EA', surface:'#FBFCF8', ink:'#1C2B20', muted:'#576852', line:'#D9DDD0' },
     dark: { bg:'#0F1311', surface:'#181E1A', ink:'#E7EFE2', muted:'#94AA94', line:'#2B342D' } },
-  // PLUM — vivid purple header on a quiet grey-lilac page with white cards, and a teal accent that contrasts with the purple.
-  plum: { name:'Plum', navy:'#68218A', blue:'#0B6B63', blueDark:'#4FD1C5', glow:'#A25CC4', tint:0.45, orb:0.6,
+  // PLUM — muted aubergine header on a quiet grey-lilac page with white cards, and a teal accent that contrasts with the purple.
+  plum: { name:'Plum', navy:'#6D4585', blue:'#216B66', blueDark:'#72C6BD', glow:'#A25CC4', tint:0.45, orb:0.6,
     light:{ bg:'#F2EFF3', surface:'#FFFDFF', ink:'#2D1B33', muted:'#6A5871', line:'#E2DCE4' },
     dark: { bg:'#131014', surface:'#1C181F', ink:'#F1E8F4', muted:'#A891B1', line:'#302933' } },
   // LAGOON — deep teal header on a pale sea-glass page, with a bright raspberry-magenta accent against the teal.
   lagoon: { name:'Lagoon', navy:'#08606A', blue:'#AE1D5B', blueDark:'#FF86B8', glow:'#2BB3BF', tint:0.45, orb:0.6,
     light:{ bg:'#E8F2F3', surface:'#FFFFFF', ink:'#0B2A2E', muted:'#4D6E72', line:'#D3E1E3' },
     dark: { bg:'#0A1517', surface:'#101F22', ink:'#EAF6F7', muted:'#9CBFC3', line:'#25383B' } },
-  // CHERRY — deep crimson header on a pale blush page with warm-white cards, and a cool indigo accent against the red.
-  cherry: { name:'Cherry', navy:'#961830', blue:'#3B3FA3', blueDark:'#B3B6FF', glow:'#E0506B', tint:0.45, orb:0.6,
+  // CHERRY — muted claret header on a pale blush-grey page with warm-white cards, and a cool indigo accent against the red.
+  cherry: { name:'Cherry', navy:'#8E3345', blue:'#464B94', blueDark:'#B6BAEC', glow:'#E0506B', tint:0.45, orb:0.6,
     light:{ bg:'#F6ECEE', surface:'#FFFCFC', ink:'#2D0B12', muted:'#74464E', line:'#E6D3D6' },
     dark: { bg:'#150A0C', surface:'#201215', ink:'#FBEEF0', muted:'#C9A0A8', line:'#3A262A' } },
   // HIGH CONTRAST — for outdoor and gloved use: pure black and white, hard borders, solid (non-glass) cards, no glow.
@@ -54,20 +54,22 @@ const THEMES = {
 };
 // SOLID style (the default): the same colours, drawn like High contrast: opaque cards, hard coloured borders, no glass or glow.
 // Each scheme's solid page / card / text / border colours, in light and dark. The Glass style keeps the softer palettes above.
+// Rust, Forest, Plum and Cherry keep their page, card, text and border colours close to neutral (only a hint of the scheme's hue) so the
+// header and the contrasting accent are the colour; Ocean, Lagoon and Slate keep their more tinted pages.
 THEMES.ocean.solid = { light:{ bg:'#D6E8F5', surface:'#FFFFFF', ink:'#08243A', muted:'#2F5873', line:'#4A8DBA' },
   dark:{ bg:'#07161F', surface:'#0D2635', ink:'#F0F7FB', muted:'#B0CCDD', line:'#3E86B3' } };
 THEMES.slate.solid = { light:{ bg:'#DFE3E7', surface:'#FFFFFF', ink:'#1B1D20', muted:'#434B54', line:'#6B7886' },
   dark:{ bg:'#0E1114', surface:'#181C21', ink:'#F2F0EC', muted:'#BAC0C7', line:'#74828F' } };
-THEMES.rust.solid = { light:{ bg:'#F4DFCE', surface:'#FFFCF8', ink:'#2C1A12', muted:'#6A4430', line:'#B4693F' },
-  dark:{ bg:'#160E0A', surface:'#241812', ink:'#F7ECDF', muted:'#CBA88E', line:'#B0673F' } };
-THEMES.forest.solid = { light:{ bg:'#D8EEDD', surface:'#FBFEFA', ink:'#0E2A18', muted:'#37603F', line:'#4E9A66' },
-  dark:{ bg:'#08140C', surface:'#112418', ink:'#EAF3E6', muted:'#A5C9AB', line:'#48935F' } };
-THEMES.plum.solid = { light:{ bg:'#E8D8F1', surface:'#FFFDFF', ink:'#26122C', muted:'#5B3F6B', line:'#9559B2' },
-  dark:{ bg:'#120816', surface:'#1F1126', ink:'#F6EBF9', muted:'#C7A4D6', line:'#9059AD' } };
+THEMES.rust.solid = { light:{ bg:'#EDE7E1', surface:'#FFFDFB', ink:'#2B2522', muted:'#645850', line:'#897E74' },
+  dark:{ bg:'#171412', surface:'#211D1B', ink:'#F1EAE3', muted:'#B8ABA0', line:'#7A6B61' } };
+THEMES.forest.solid = { light:{ bg:'#E7EBE5', surface:'#FBFCFA', ink:'#1F2A23', muted:'#4C5D50', line:'#7A877C' },
+  dark:{ bg:'#0F1310', surface:'#181E1A', ink:'#E8EEE6', muted:'#A1B2A4', line:'#62776A' } };
+THEMES.plum.solid = { light:{ bg:'#ECE8EF', surface:'#FEFDFF', ink:'#29222F', muted:'#5D5266', line:'#887F90' },
+  dark:{ bg:'#141116', surface:'#1D191F', ink:'#F0EAF3', muted:'#B3A5BB', line:'#73657C' } };
 THEMES.lagoon.solid = { light:{ bg:'#D4EDEE', surface:'#FFFFFF', ink:'#06282C', muted:'#2B5F63', line:'#38929A' },
   dark:{ bg:'#061719', surface:'#0C2A2E', ink:'#EEF9FA', muted:'#A9D0D3', line:'#3A9097' } };
-THEMES.cherry.solid = { light:{ bg:'#F7DEE1', surface:'#FFFBFB', ink:'#2D0B12', muted:'#6A3039', line:'#BF5A6A' },
-  dark:{ bg:'#180709', surface:'#2A0F14', ink:'#FBEEF0', muted:'#D2A5AD', line:'#B54A5C' } };
+THEMES.cherry.solid = { light:{ bg:'#F1E9EA', surface:'#FFFCFC', ink:'#2B2022', muted:'#675457', line:'#8A7E7F' },
+  dark:{ bg:'#171011', surface:'#211819', ink:'#F6ECEE', muted:'#C1ACB1', line:'#7A6165' } };
 // Every scheme is drawn solid (flat, hard borders, like High contrast): its solid palette is the one used.
 Object.keys(THEMES).forEach(k => { if(THEMES[k].solid){ THEMES[k].light = THEMES[k].solid.light; THEMES[k].dark = THEMES[k].solid.dark; } });
 let themeName = localStorage.getItem('roundBookTheme') || 'ocean';
