@@ -765,6 +765,19 @@ async function runSelfTests(){
     eq('lastOf / lastDateOf: empty or missing lists give null', [lastOf([]), lastDateOf(null), lastDateOf([])], [null, null, null]);
   });
 
+  group('messages between devices', () => {
+    yes('a message with no target is for every other device', msgForMe({ id: 'a', from: 'X' }, 'PHONE'));
+    yes('a message for one device reaches that device', msgForMe({ id: 'b', from: 'X', to: 'PHONE' }, 'PHONE'));
+    yes('a message for one device does not show on another', !msgForMe({ id: 'c', from: 'X', to: 'IPAD' }, 'PHONE'));
+    const saved = data.settings.deviceMessages, me = syncDeviceId();
+    data.settings.deviceMessages = [
+      { id: '1', text: 'to all', from: 'OTHER', at: 1 }, { id: '2', text: 'to me', from: 'OTHER', to: me, at: 2 },
+      { id: '3', text: 'to someone else', from: 'OTHER', to: 'NOTME99', at: 3 }, { id: '4', text: 'mine', from: me, at: 4 },
+      { id: '5', text: 'read', from: 'OTHER', at: 5, readAt: 6 }
+    ];
+    eq('only unread messages for this device appear', msgIncoming().map(m => m.id), ['1', '2']);
+    data.settings.deviceMessages = saved;
+  });
   group('colour scheme contrast', () => {
     Object.keys(THEMES).forEach(k => {
       const t = THEMES[k];

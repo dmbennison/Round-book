@@ -16,9 +16,11 @@
      per enquiry   the browser makes a one-off ECDH key, agrees a secret with the public key, and turns it into an AES-256-GCM
                    key with SHA-256(secret + its own public key + your public key + label). Sent: its public key, the iv,
                    the ciphertext. Nothing in what is sent can be read without your private key.
-   NOTIFICATIONS: a device that has turned them on (the bell section in the Enquiries ⚙︎ screen) registers its browser's push address
-   with the worker. When a website enquiry arrives the worker sends an EMPTY push, and sw.js shows a generic "New website enquiry"
-   alert, so it works with the app closed and nothing about the enquiry (not even who it is from) goes through the push service.
+   NOTIFICATIONS: a device that has turned them on (the bell section in the Enquiries ⚙︎ screen, or on Message your other devices)
+   registers its browser's push address with the worker, both for the enquiry inbox and for the live sync room (08e-messages.js).
+   When a website enquiry arrives the worker sends an EMPTY push, and sw.js shows a generic "New website enquiry" alert; for a
+   message between your own devices it sends a tiny ENCRYPTED push saying only {"t":"msg"}. So it works with the app closed and
+   nothing about the enquiry or the message goes through the push service.
    It is per device (not carried by live sync) and the app renews its registration about once a day.
    The same inbox carries a WEBSITE OFFER: a line of text and an end date that this app publishes to the worker and the website
    shows as a banner (see openWebsiteOffer, opened from the Marketing tab). It is public by design (every visitor sees it), so it is not encrypted and must
@@ -193,7 +195,16 @@ function enquiriesBoot(){
 }
 // Set up on this device while the app is open (the settings arrived from another device through live sync, say).
 function enquiriesCheckStarted(){
+  enqPushStartup();
   if(enqCfg() && !enq.started){ enq.started = true; enquiriesBoot(); }
+}
+// Once per launch, whether or not website enquiries are set up (message alerts work with live sync alone).
+function enqPushStartup(){
+  if(enq.pushStarted) return;
+  enq.pushStarted = true;
+  enqPushListen();
+  if(/[?&]go=today(?:&|$)/.test(location.search)){ try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){} } // opened from a message alert
+  setTimeout(() => { enqPushRenew(); }, 5000);
 }
 
 /* ---------- notifications ---------- */
@@ -219,69 +230,110 @@ function enqSameBytes(buf, bytes){
   for(let i = 0; i < a.length; i++) if(a[i] !== bytes[i]) return false;
   return true;
 }
-// Subscribe this device with the browser and tell the worker. Asks for nothing: permission must already be granted.
-async function enqPushSubscribe(cfg){
-  const kr = await enqApi(cfg, 'GET', '/push');
-  if(kr.status === 404) return { ok: false, why: 'worker' };
-  if(!kr.ok || !kr.json || !kr.json.key) return { ok: false, why: 'net' };
-  const keyBytes = enqKeyBytes(kr.json.key);
+// Where this device has something to be told about: the website enquiry inbox, and the live sync room (messages from your other devices).
+async function pushTargets(){
+  const out = [];
+  const cfg = enqCfg(); if(cfg) out.push({ kind: 'inbox', cfg });
+  let live = null; try{ live = await liveMeta(); }catch(e){}
+  if(live && live.enabled && live.roomId && live.token) out.push({ kind: 'room', live });
+  return out;
+}
+// Subscribe this device with the browser (one subscription serves every kind of alert) and register it with the worker for
+// each place it has something to be told about. Asks for nothing: permission must already be granted.
+async function enqPushSubscribe(){
+  const targets = await pushTargets();
+  if(!targets.length) return { ok: false, why: 'none' };
+  let oldWorker = false;
+  for(const t of targets){
+    let kr = null;
+    try{ kr = t.kind === 'inbox' ? await enqApi(t.cfg, 'GET', '/push') : await liveApi(t.live, 'GET', '/push'); }catch(e){}
+    if(kr && kr.ok && kr.json && kr.json.key) t.key = kr.json.key; else if(kr && kr.status === 404) oldWorker = true;
+  }
+  const first = targets.find(t => t.key);
+  if(!first) return { ok: false, why: oldWorker ? 'worker' : 'net' };
+  const keyBytes = enqKeyBytes(first.key);
   const reg = await navigator.serviceWorker.getRegistration();
   if(!reg) return { ok: false, why: 'sw' };
   let sub = await reg.pushManager.getSubscription();
   if(sub && !enqSameBytes(sub.options && sub.options.applicationServerKey, keyBytes)){ try{ await sub.unsubscribe(); }catch(e){} sub = null; } // made for a different worker
   if(!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes });
-  const put = await enqApi(cfg, 'PUT', '/push', JSON.stringify({ endpoint: sub.endpoint }));
-  if(put.status === 409) return { ok: false, why: 'full' };
-  if(!put.ok) return { ok: false, why: 'net' };
+  const keys = (sub.toJSON && sub.toJSON().keys) || {};
+  const result = {};
+  for(const t of targets){
+    if(!t.key){ result[t.kind] = oldWorker ? 'worker' : 'net'; continue; }
+    if(t.key !== first.key){ result[t.kind] = 'mismatch'; continue; } // a different worker, which this subscription can't serve
+    let put = null;
+    try{
+      put = t.kind === 'inbox'
+        ? await enqApi(t.cfg, 'PUT', '/push', JSON.stringify({ endpoint: sub.endpoint }))
+        : await liveApi(t.live, 'PUT', '/push/' + syncDeviceId(), JSON.stringify({ endpoint: sub.endpoint, p256dh: keys.p256dh, auth: keys.auth }));
+    }catch(e){}
+    result[t.kind] = put && put.ok ? 'ok' : put && put.status === 409 ? 'full' : put && put.status === 404 ? 'worker' : 'net';
+  }
+  const good = Object.keys(result).filter(k => result[k] === 'ok');
+  if(!good.length){ const bad = result[Object.keys(result)[0]]; return { ok: false, why: bad === 'mismatch' ? 'net' : bad }; }
   try{ localStorage.setItem(ENQ_PUSH_KEY, '1'); localStorage.setItem(ENQ_PUSH_AT_KEY, String(Date.now())); }catch(e){}
-  return { ok: true, reg };
+  return { ok: true, reg, result };
 }
-async function enqPushEnable(){
-  const cfg = enqCfg(); if(!cfg) return;
+function enqPushWhat(result){ // "new messages from your other devices and new website enquiries"
+  const bits = [];
+  if(result.room === 'ok') bits.push('new messages from your other devices');
+  if(result.inbox === 'ok') bits.push('new website enquiries');
+  return bits.join(' and ');
+}
+async function enqPushEnable(from){
+  const back = () => { if(from === 'msg') openMessageDevice(); else openEnquirySettings(); };
+  if(!enqCfg() && !liveActive){ toast('Set up live sync or website enquiries first'); return; }
   if(!enqPushSupported()){ toast(enqNeedsHomeScreen() ? 'Add Round Book to your Home Screen first' : 'This browser can’t show notifications'); return; }
   // The permission question has to be asked straight from the tap, before anything else is waited for.
   let perm;
   try{ perm = await Notification.requestPermission(); }catch(e){ perm = 'denied'; }
-  if(perm !== 'granted'){ toast('Notifications are blocked — allow them for Round Book in your device settings'); openEnquirySettings(); return; }
+  if(perm !== 'granted'){ toast('Notifications are blocked — allow them for Round Book in your device settings'); back(); return; }
   try{
-    const r = await enqPushSubscribe(cfg);
+    const r = await enqPushSubscribe();
     if(!r.ok){
       toast(r.why === 'worker' ? 'Your Cloudflare worker needs the newest worker.js for notifications'
         : r.why === 'sw' ? 'Notifications need the installed app — reopen Round Book and try again'
         : r.why === 'full' ? 'Too many devices are set to be notified — turn it off on one you no longer use'
+        : r.why === 'none' ? 'Set up live sync or website enquiries first'
         : 'Couldn’t switch notifications on — check your connection and try again');
-      openEnquirySettings(); return;
+      back(); return;
     }
-    try{ await r.reg.showNotification('Round Book', { body: 'Notifications are on. You’ll be told when a new website enquiry arrives.', icon: './icon-192.png', tag: 'rb-test' }); }catch(e){}
+    const what = enqPushWhat(r.result);
+    try{ await r.reg.showNotification('Round Book', { body: 'Notifications are on. You’ll be told about ' + what + '.', icon: './icon-192.png', tag: 'rb-test' }); }catch(e){}
     toast('Notifications are on for this device');
+    if(r.result.room === 'worker' || r.result.inbox === 'worker') setTimeout(() => toast('Message alerts need the newest worker.js on Cloudflare'), 2500);
   }catch(e){
     toast('Couldn’t switch notifications on here');
   }
-  openEnquirySettings();
+  back();
 }
-async function enqPushDisable(){
-  const cfg = enqCfg();
+async function enqPushDisable(from){
   try{ localStorage.removeItem(ENQ_PUSH_KEY); localStorage.removeItem(ENQ_PUSH_AT_KEY); }catch(e){}
   try{
     const reg = enqPushSupported() ? await navigator.serviceWorker.getRegistration() : null;
     const sub = reg ? await reg.pushManager.getSubscription() : null;
     if(sub){
-      if(cfg){ try{ await enqApi(cfg, 'DELETE', '/push', JSON.stringify({ endpoint: sub.endpoint })); }catch(e){} }
+      for(const t of await pushTargets()){
+        try{
+          if(t.kind === 'inbox') await enqApi(t.cfg, 'DELETE', '/push', JSON.stringify({ endpoint: sub.endpoint }));
+          else await liveApi(t.live, 'DELETE', '/push/' + syncDeviceId());
+        }catch(e){}
+      }
       await sub.unsubscribe();
     }
   }catch(e){}
   toast('Notifications are off for this device');
-  openEnquirySettings();
+  if(from === 'msg') openMessageDevice(); else openEnquirySettings();
 }
 // Once a day, quietly tell the worker this device is still listening (and put it back if the browser dropped it).
 async function enqPushRenew(){
   if(!enqPushOn()) return;
   let last = 0; try{ last = Number(localStorage.getItem(ENQ_PUSH_AT_KEY)) || 0; }catch(e){}
   if(Date.now() - last < 24 * 3600 * 1000) return;
-  const cfg = enqCfg(); if(!cfg) return;
-  try{ await enqPushSubscribe(cfg); }catch(e){}
+  try{ await enqPushSubscribe(); }catch(e){}
 }
-// A notification arriving (or being tapped) while the app is open or in the background tells the page.
+// An alert arriving (or being tapped) while the app is open or in the background tells the page.
 function enqPushListen(){
   if(enq.pushListening || !('serviceWorker' in navigator)) return;
   enq.pushListening = true;
@@ -289,10 +341,19 @@ function enqPushListen(){
     const t = e.data && e.data.type;
     if(t === 'rb-enquiry-push') enquiriesRefresh({ force: true });
     else if(t === 'rb-open-enquiries'){ setTab('enquiries', true); enquiriesRefresh({ force: true }); }
+    else if(t === 'rb-msg-push' || t === 'rb-open-today'){
+      if(t === 'rb-open-today') setTab('today', true);
+      // The sender has just stored the message; the mailbox can take up to a minute to show it, so look again shortly.
+      if(typeof liveSyncNow === 'function'){ liveSyncNow({ force: true }); setTimeout(() => liveSyncNow({ force: true }), 35000); }
+    }
   });
 }
-// The bell section of the Enquiries ⚙︎ screen.
-function enqPushSection(){
+// The bell section, on the Enquiries ⚙︎ screen and on the Message your other devices screen.
+function enqPushSection(from){
+  const bits = [];
+  if(liveActive) bits.push('a message arrives from one of your other devices');
+  if(enqCfg()) bits.push('a new enquiry arrives from your website');
+  const when = bits.join(' or ');
   let text, btn = '';
   if(!enqPushSupported()){
     text = enqNeedsHomeScreen()
@@ -300,15 +361,18 @@ function enqPushSection(){
       : 'This browser can’t show notifications.';
   } else if(Notification.permission === 'denied'){
     text = 'Notifications are blocked for Round Book on this device. Allow them in your device’s settings, then come back here.';
+  } else if(!when){
+    text = 'Turn on live sync (to be told about messages from your other devices) or website enquiries first.';
   } else if(enqPushOn()){
-    text = '<b>Notifications are on for this device.</b> You’ll be told when a new enquiry arrives from your website, even when Round Book is closed.';
-    btn = '<button class="btn-open" style="margin-top:10px; width:100%;" onclick="enqPushDisable()">Turn off on this device</button>';
+    text = '<b>Notifications are on for this device.</b> You’ll be told when ' + when + ', even when Round Book is closed.';
+    btn = '<button class="btn-open" style="margin-top:10px; width:100%;" onclick="enqPushDisable(\'' + from + '\')">Turn off on this device</button>';
   } else {
-    text = 'Get an alert on this device when a new enquiry arrives from your website, even when Round Book is closed. The alert only says there is a new enquiry. It never shows who it is from.';
-    btn = '<button class="btn-primary" style="margin-top:10px; width:100%;" onclick="enqPushEnable()">Turn on notifications</button>';
+    text = 'Get an alert on this device when ' + when + ', even when Round Book is closed. The alert only says there is something new. It never shows what it says or who it is from.';
+    btn = '<button class="btn-primary" style="margin-top:10px; width:100%;" onclick="enqPushEnable(\'' + from + '\')">Turn on notifications</button>';
   }
   return `<div style="margin:0 2px 14px; padding:12px; border-radius:12px; background:var(--blue-dim); font-size:0.8125rem; line-height:1.5;"><div style="font-weight:800; margin-bottom:4px;">🔔 Notifications</div>${text}${btn}<div style="font-size:0.6875rem; color:var(--ink-muted); margin-top:8px;">Set up separately on each device.</div></div>`;
 }
+
 
 /* ---------- the tab ---------- */
 function enqTime(ms){
@@ -621,7 +685,7 @@ function openEnquirySettings(){
       <b>The inbox is on.</b> ${enq.at ? 'Last checked ' + escapeHtml(enqTime(enq.at).toLowerCase()) + '.' : 'Not checked yet.'}
       Enquiries are encrypted on the visitor’s device; only your devices can read them.
     </div>
-    ${enqPushSection()}
+    ${enqPushSection('enq')}
     <div class="form-actions" style="display:flex; flex-direction:column; gap:8px;">
       <button class="btn-primary" onclick="closeSheet(); enquiriesRefresh({force:true});">Check the inbox now</button>
     </div>
@@ -648,8 +712,10 @@ function enquiriesTurnOff(){
     onConfirm: async () => {
       const cfg = enqCfg();
       if(cfg){ try{ await enqApi(cfg, 'DELETE', ''); }catch(e){ toast(OFFLINE_MSG); return; } }
-      try{ localStorage.removeItem(ENQ_PUSH_KEY); localStorage.removeItem(ENQ_PUSH_AT_KEY); }catch(e){}
-      try{ const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if(sub) await sub.unsubscribe(); }catch(e){}
+      if(!liveActive){ // keep this device's subscription if live sync still uses it for message alerts
+        try{ localStorage.removeItem(ENQ_PUSH_KEY); localStorage.removeItem(ENQ_PUSH_AT_KEY); }catch(e){}
+        try{ const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if(sub) await sub.unsubscribe(); }catch(e){}
+      }
       delete data.settings.enquiryInbox;
       enq.items = []; enq.deleting = []; enq.error = ''; enq.at = 0; enq.started = false;
       enqSaveCache();

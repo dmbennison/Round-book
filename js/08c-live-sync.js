@@ -276,7 +276,7 @@ async function liveApi(live, method, path, body){
   const base = String(live.url || '').replace(/\/+$/, '');
   const headers = {};
   if(body != null) headers['Content-Type'] = 'text/plain';
-  if(method === 'PUT' || method === 'DELETE') headers['X-Write-Token'] = live.token;
+  if(method === 'PUT' || method === 'DELETE' || (method === 'POST' && path === '/ping')) headers['X-Write-Token'] = live.token;
   const res = await fetch(`${base}/v1/${live.roomId}${path}`, { method, headers, body: body != null ? body : undefined, cache: 'no-store' });
   const text = await res.text();
   let json = null;
