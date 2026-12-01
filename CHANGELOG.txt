@@ -4,6 +4,27 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.376
+  - Message your other devices: you now choose WHICH device a message goes to. With more than one other device, a list of "Send to"
+    options appears (All my other devices, or one of them, shown by the names given on the Live sync screen). The message shows
+    on that device only, says who it is from ("From Phone"), and the Sent list shows who each one went to. With a single other
+    device there is nothing to choose and it goes to that one
+  - Alerts for messages: a device that has notifications turned on is now alerted as soon as a message arrives for it, even with
+    Round Book closed ("New message", tap to open Today). Turn them on from the new 🔔 Notifications section at the bottom of the
+    Message your other devices screen, or the one in Sales > Enquiries > ⚙︎; it is the same switch, and a device gets whichever
+    alerts it can (messages if live sync is on, enquiries if website enquiries are on). The alert never carries the message or who
+    sent it; the message itself still only travels encrypted inside live sync. The sender stores the message first and then
+    alerts, and the other device collects it at once (looking again after about half a minute, as the mailbox can take that long
+    to show a new message)
+  - Turning website enquiries off no longer switches off message alerts if live sync is still on
+  - Worker (worker.js): new GET /v1/{room}/push, PUT and DELETE /v1/{room}/push/{device} (register or remove a device's alert address
+    and keys) and POST /v1/{room}/ping (alert one device, or every other device). The alert is a small encrypted push saying only
+    that a message is waiting. Removing a device from the room, or deleting the room, also removes its alert registration.
+    Needs redeploying (paste it over the existing worker as before); until then the notifications button says it needs the newest worker.js
+  - Service worker (sw.js): tells a message alert from an enquiry alert, shows "New message" and opens Today when it is tapped
+  - Added self-tests for the message targeting and the alert key handling
+  - Note: reminders (job reminders, anniversaries) are not part of this; see the notes in the message I sent with this release
+
 Version 1.375
   - Rust, Forest, Plum and Cherry are less monochrome and a little more muted. Their page, cards, text and borders are now close to
     neutral with only a hint of the scheme's colour (before, all of them carried the header's colour, so everything looked one

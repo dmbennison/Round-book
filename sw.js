@@ -1,4 +1,4 @@
-const CACHE_NAME = 'round-book-v1.375';
+const CACHE_NAME = 'round-book-v1.376';
 
 // The app itself. These are all-or-nothing: a new version only takes over once EVERY one of
 // these has downloaded fresh. If any fails (a dropped connection, a half-finished deploy) the
@@ -140,34 +140,39 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 
-// A new website enquiry: the worker sends an empty push (nothing about the enquiry travels through it), so all this can
-// say is that something has arrived. An open copy of the app is told to collect it straight away. A notification is always
+// An alert from the worker. A website enquiry arrives as an EMPTY push (nothing about it travels through the push service);
+// a message from one of your other devices arrives as a tiny encrypted push saying only {"t":"msg"}. Either way the alert can
+// only say that something is waiting. An open copy of the app is told to collect it straight away. A notification is always
 // shown (iPhone and iPad require one for every push).
 self.addEventListener('push', (event) => {
+  let kind = 'enquiry';
+  try { const d = event.data && event.data.json(); if (d && d.t === 'msg') kind = 'msg'; } catch (e) { /* empty push: an enquiry */ }
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    wins.forEach((w) => w.postMessage({ type: 'rb-enquiry-push' }));
-    await self.registration.showNotification('New website enquiry', {
-      body: 'Someone has sent an enquiry through your website. Tap to see it.',
+    wins.forEach((w) => w.postMessage({ type: kind === 'msg' ? 'rb-msg-push' : 'rb-enquiry-push' }));
+    await self.registration.showNotification(kind === 'msg' ? 'New message' : 'New website enquiry', {
+      body: kind === 'msg' ? 'One of your other devices has sent you a message. Tap to read it.' : 'Someone has sent an enquiry through your website. Tap to see it.',
       icon: './icon-192.png',
-      tag: 'rb-enquiry',
-      renotify: true
+      tag: kind === 'msg' ? 'rb-msg' : 'rb-enquiry',
+      renotify: true,
+      data: { go: kind === 'msg' ? 'today' : 'enquiries' }
     });
   })());
 });
 
-// Tapping it brings the app forward on the Enquiries screen (opening it first if it was closed).
+// Tapping it brings the app forward on the right screen (opening it first if it was closed).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const go = (event.notification.data && event.notification.data.go) || 'enquiries';
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const w of wins) {
       if ('focus' in w) {
         await w.focus();
-        w.postMessage({ type: 'rb-open-enquiries' });
+        w.postMessage({ type: go === 'today' ? 'rb-open-today' : 'rb-open-enquiries' });
         return;
       }
     }
-    if (self.clients.openWindow) await self.clients.openWindow('./?go=enquiries');
+    if (self.clients.openWindow) await self.clients.openWindow('./?go=' + go);
   })());
 });
