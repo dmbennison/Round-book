@@ -4,6 +4,23 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.377
+  - Price review report (Reports > Price review due) is now grouped by round, one round to a page, with the round's value per clean
+    now and what it would become (and an overall total at the end). The two old lists (12+ months since the last price increase,
+    and priced below average) are merged into one list per round, so each customer appears once, with the reason(s) shown under
+    their name
+  - Suggested price for every customer on the report: priced MORE than 5% below the average for their round and property type
+    ("lower than average") -> add 15%; about average (within 5% below) or above -> add 10%; either way rounded UP to the next whole
+    pound. For example £20 that is below average becomes £23, and £12 that is above average becomes £14. Each row shows the
+    rise in £ and the rule used. The 5%, 10% and 15% are set at the top of printPriceReview in 07-reports-b.js if you ever want
+    to change them
+  - The average is the average £ per house for the same property type in the same round (a fronts-only customer counts as half a
+    house, and their per-house figure is shown). If a round has fewer than 4 of that property type, the average for that type
+    across all rounds is used instead and the row is marked with a dagger, explained at the bottom. This is the same average the
+    💷 Low badge uses, and who is listed for being low is unchanged (more than 15% below), so the report and the badge still agree
+  - User guide (Reports) describes the report and the suggestion rule
+  - Added self-tests for the suggested-price rule, the rounding and the round / property type average
+
 Version 1.376
   - Message your other devices: you now choose WHICH device a message goes to. With more than one other device, a list of "Send to"
     options appears (All my other devices, or one of them, shown by the names given on the Live sync screen). The message shows
