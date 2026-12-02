@@ -376,7 +376,11 @@ const FOCUSED_HELP = {
   reports: {
     title: 'Reports',
     body: () => [
-      helpP('Tap the printer icon for a list of reports. Every report, invoice, quote and receipt opens in a preview first, with <b>Print</b>, <b>Share PDF</b> and <b>Word doc</b> (a Word file, which can be shared or saved to the device, laid out like the PDF: same fonts, colours, tables and invoice boxes, so it can be edited in Word or Pages) along the bottom (down the left side on iPad and computer, with the zoom buttons).')
+      helpP('Tap the printer icon for a list of reports. Every report, invoice, quote and receipt opens in a preview first, with <b>Print</b>, <b>Share PDF</b> and <b>Word doc</b> (a Word file, which can be shared or saved to the device, laid out like the PDF: same fonts, colours, tables and invoice boxes, so it can be edited in Word or Pages) along the bottom (down the left side on iPad and computer, with the zoom buttons).'),
+      helpList([
+        '<b>Price review due</b> is grouped by round. It lists customers who are <b>12+ months since their last price increase</b> (counted to their next clean) or who are <b>priced more than 15% below average</b> (the same as the 💷 Low badge). Each row shows what they pay now, the <b>average per house for their round and property type</b>, and a <b>suggested new price</b>: more than 5% below that average → add <b>15%</b>; about average or above → add <b>10%</b>; then round <b>up</b> to the next whole pound. Each round shows what its value per clean would become, and there is an overall total at the end.',
+        'The average is worked out from the customers of the <b>same property type in the same round</b>. If a round has fewer than 4 of that type, the average for that type across all rounds is used instead, and the row is marked <b>†</b>. A fronts-only customer counts as half a house. Paused customers and the Needs review (imported) round are left out of the averages.'
+      ])
     ]
   },
   backup: {

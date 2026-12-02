@@ -1429,16 +1429,19 @@ function avgPricePerHouseForType(list, cat){
 // customers of that type — otherwise falling back to the average for that
 // type across every round, so a small or mixed round can still be judged
 // sensibly rather than just being skipped.
-function priceReviewBenchmark(c){
+function priceReviewBenchmarkInfo(c){
   const cat = c.propertyType || 'Not recorded';
   const roundName = c.round || 'Unassigned';
   const roundTypeCusts = statCustomers().filter(x=>!x.paused && (x.round||'Unassigned')===roundName && (x.propertyType||'Not recorded')===cat);
   if(roundTypeCusts.length >= 4){
-    return avgPricePerHouseForType(roundTypeCusts, cat);
+    const avg = avgPricePerHouseForType(roundTypeCusts, cat);
+    return avg == null ? null : { avg, scope: 'round', n: roundTypeCusts.length };
   }
   const globalTypeCusts = statCustomers().filter(x=>!x.paused && (x.propertyType||'Not recorded')===cat);
-  return avgPricePerHouseForType(globalTypeCusts, cat);
+  const avg = avgPricePerHouseForType(globalTypeCusts, cat);
+  return avg == null ? null : { avg, scope: 'all', n: globalTypeCusts.length };
 }
+function priceReviewBenchmark(c){ const info = priceReviewBenchmarkInfo(c); return info ? info.avg : null; }
 function propertyTypeAvgSummaryHtml(list){
   if(!list || !list.length) return '';
   const categories = [...PROPERTY_TYPES, 'Not recorded'];

@@ -765,6 +765,29 @@ async function runSelfTests(){
     eq('lastOf / lastDateOf: empty or missing lists give null', [lastOf([]), lastDateOf(null), lastDateOf([])], [null, null, null]);
   });
 
+  group('price review suggestions', () => {
+    eq('round up: 20 × 1.15 is exactly £23', roundUpToPound(20 * 1.15), 23);
+    eq('round up: 23.01 becomes £24', roundUpToPound(23.01), 24);
+    eq('round up: 14.375 becomes £15', roundUpToPound(14.375), 15);
+    eq('round up: a whole pound stays', roundUpToPound(10), 10);
+    const lower = priceReviewSuggestion(20, 20, 30);
+    eq('lower than average: +15% (20 → 23)', [lower.lower, lower.rate, lower.suggested, lower.rise], [true, 0.15, 23, 3]);
+    const about = priceReviewSuggestion(20, 20, 20);
+    eq('about average: +10% (20 → 22)', [about.lower, about.rate, about.suggested], [false, 0.10, 22]);
+    eq('slightly under average still counts as about average (10 vs 10.4)', priceReviewSuggestion(10, 10, 10.4).rate, 0.10);
+    eq('exactly 5% under is still about average (9.5 vs 10)', priceReviewSuggestion(9.5, 9.5, 10).rate, 0.10);
+    eq('more than 5% under is lower (10 vs 10.6): 11.5 rounds up to 12', [priceReviewSuggestion(10, 10, 10.6).rate, priceReviewSuggestion(10, 10, 10.6).suggested], [0.15, 12]);
+    eq('over average: +10% rounded up (15 vs 10 → 17)', priceReviewSuggestion(15, 15, 10).suggested, 17);
+    eq('no average known: treated as about average', priceReviewSuggestion(10, 10, null).rate, 0.10);
+    eq('no price: no suggestion', priceReviewSuggestion(0, 0, 10).suggested, null);
+    const saved = data.customers, T = PROPERTY_TYPES[0];
+    const mk = (id, round, price) => ({ id, round, propertyType: T, price, name: '', address: id });
+    data.customers = [mk('a1', 'TestRound1', 10), mk('a2', 'TestRound1', 10), mk('a3', 'TestRound1', 10), mk('a4', 'TestRound1', 10), mk('a5', 'TestRound1', 7), mk('b1', 'TestRound2', 20)];
+    const r1 = priceReviewBenchmarkInfo(data.customers[4]), r2 = priceReviewBenchmarkInfo(data.customers[5]);
+    eq('4+ of a type in the round: that round\'s average is used', [r1.scope, r1.n, Math.round(r1.avg * 100) / 100], ['round', 5, 9.4]);
+    eq('fewer than 4 in the round: the all-rounds average for that type is used', [r2.scope, r2.n, Math.round(r2.avg * 100) / 100], ['all', 6, 11.17]);
+    data.customers = saved;
+  });
   group('messages between devices', () => {
     yes('a message with no target is for every other device', msgForMe({ id: 'a', from: 'X' }, 'PHONE'));
     yes('a message for one device reaches that device', msgForMe({ id: 'b', from: 'X', to: 'PHONE' }, 'PHONE'));

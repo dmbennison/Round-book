@@ -512,67 +512,89 @@ function earliestCleanDate(c){
   return dates.length ? [...dates].sort()[0] : null;
 }
 
+// Price review: who is due a price rise, grouped by round, with a suggested new price.
+// "About average" means within 5% below the average £-per-house for the customer's own round and property type (or above it).
+// Anyone more than 5% below it is "lower than average". Lower: add 15%; about or over: add 10%; either way round UP to the next £1.
+// These are the only numbers to change if the rule changes.
+const PRICE_REVIEW_ABOUT = 0.95;   // at or above 95% of the average counts as "about average"
+const PRICE_REVIEW_RAISE_LOWER = 0.15;
+const PRICE_REVIEW_RAISE_ABOUT = 0.10;
+function roundUpToPound(pounds){ return Math.ceil(Math.round(Number(pounds) * 100) / 100 - 1e-9); } // works in pence first so 20 × 1.15 is 23, not 24
+// price: what the customer pays now; ownPerHouse and benchmark are £ per house (a fronts-only customer counts as half a house).
+function priceReviewSuggestion(price, ownPerHouse, benchmark){
+  price = Number(price) || 0;
+  const lower = benchmark != null && benchmark > 0 && ownPerHouse < benchmark * PRICE_REVIEW_ABOUT;
+  const rate = lower ? PRICE_REVIEW_RAISE_LOWER : PRICE_REVIEW_RAISE_ABOUT;
+  if(price <= 0) return { lower, rate, suggested: null, rise: 0 };
+  const suggested = roundUpToPound(price * (1 + rate));
+  return { lower, rate, suggested, rise: suggested - price };
+}
+
 function printPriceReview(){
-  const flagged = [];
+  // Who is on the report: 12+ months since their last price increase (counting to their next clean), and/or priced more than 15%
+  // below the average for their round and property type (the same >15% as the "💷 Low" badge, so the two always agree).
+  const listed = [];
   statCustomers().forEach(c=>{
     const lastIncrease = getLastPriceIncreaseDate(c);
-    if(!lastIncrease) return;
-    const target = nextDueISO(c) || todayISO();
-    const days = daysBetween(lastIncrease, target);
-    if(days >= 365){
-      flagged.push({ c, lastIncrease, target, days });
+    let due = null;
+    if(lastIncrease){
+      const target = nextDueISO(c) || todayISO();
+      if(daysBetween(lastIncrease, target) >= 365) due = { lastIncrease, target };
     }
-  });
-  flagged.sort((a,b)=> b.days - a.days);
-
-  // Second table: anyone priced notably below the average for their own
-  // property type — same >15% threshold as the "💷 Low" badge on the customer
-  // card (see priceReviewBenchmark), so the report and the badge always agree.
-  const belowAvg = [];
-  statCustomers().forEach(c=>{
-    if(c.paused) return;
-    const benchmark = priceReviewBenchmark(c);
-    if(benchmark == null || benchmark <= 0) return;
+    const info = c.paused ? null : priceReviewBenchmarkInfo(c);
+    const bench = info ? info.avg : null;
     const ownPerHouse = Number(c.price||0) / houseWeight(c);
-    if(ownPerHouse >= benchmark * 0.85) return;
-    const gap = (benchmark - ownPerHouse) * houseWeight(c);
-    belowAvg.push({ c, roundName: c.round || 'Unassigned', cat: c.propertyType || 'Not recorded', benchmark, gap });
+    const low = bench != null && bench > 0 && ownPerHouse < bench * 0.85;
+    if(!due && !low) return;
+    const sug = priceReviewSuggestion(c.price, ownPerHouse, bench);
+    listed.push({ c, due, low, info, bench, ownPerHouse, sug, roundName: c.round || 'Unassigned' });
   });
-  belowAvg.sort((a,b)=> b.gap - a.gap);
 
-  if(!flagged.length && !belowAvg.length){
+  if(!listed.length){
     runPrint('Price Review Due', '<div class="rpt-empty-note">Nobody is due a price review right now.</div>', false, false, null);
     return;
   }
 
-  const rows = flagged.map(({c, lastIncrease, target})=>`<tr>
-    <td>${escapeHtml(c.address||'')}${c.name?`<br><span style="color:#66798A">${escapeHtml(c.name)}</span>`:''}${c.accountNumber?`<br><span style="color:#66798A">Acct #${escapeHtml(c.accountNumber)}</span>`:''}</td>
-    <td>${escapeHtml(c.round||'Unassigned')}</td>
-    <td style="text-align:right;">${money(c.price)}</td>
-    <td>${fmtDate(lastIncrease)}</td>
-    <td>${fmtDate(target)}</td>
-  </tr>`).join('');
-  const firstTable = flagged.length ? `
-    <table class="rpt-table"><thead><tr><th>Customer</th><th>Round</th><th style="text-align:right;">Current price</th><th>Last increase</th><th>Next clean</th></tr></thead><tbody>${rows}</tbody></table>
-
-  ` : '<div class="rpt-empty-note">Nobody is due a price review right now.</div>';
-
-  const belowAvgRows = belowAvg.map(({c, roundName, cat, benchmark, gap})=>`<tr>
-    <td>${escapeHtml(c.address||'')}${c.name?`<br><span style="color:#66798A">${escapeHtml(c.name)}</span>`:''}${c.accountNumber?`<br><span style="color:#66798A">Acct #${escapeHtml(c.accountNumber)}</span>`:''}</td>
-    <td>${escapeHtml(roundName)}</td>
-    <td>${escapeHtml(cat)}</td>
-    <td style="text-align:right;">${money(c.price)}</td>
-    <td style="text-align:right;">${money(benchmark)}</td>
-    <td style="text-align:right;">${money(gap)}</td>
-  </tr>`).join('');
-  const secondTable = belowAvg.length ? `
-    <div class="rpt-round-title" style="margin-top:22px;">Priced below property type average</div>
-    <table class="rpt-table"><thead><tr><th>Customer</th><th>Round</th><th>Property type</th><th style="text-align:right;">Current price</th><th style="text-align:right;">Type average (per house)</th><th style="text-align:right;">Gap</th></tr></thead><tbody>${belowAvgRows}</tbody></table>
-
-  ` : '';
-
-  const body = firstTable + secondTable;
-  runPrint('Price Review Due', body, false, false, null);
+  const rounds = {};
+  listed.forEach(x => { (rounds[x.roundName] = rounds[x.roundName] || []).push(x); });
+  const roundNames = Object.keys(rounds).sort((a,b)=>a.localeCompare(b));
+  const sub = t => `<br><span style="color:#66798A; font-size:11px;">${t}</span>`;
+  let grandNow = 0, grandNew = 0, anyFallback = false;
+  let body = '';
+  roundNames.forEach((rn, idx)=>{
+    const items = rounds[rn].sort((a,b)=> (b.sug.rise - a.sug.rise) || String(a.c.address||'').localeCompare(String(b.c.address||'')));
+    let nowTotal = 0, newTotal = 0;
+    const rows = items.map(x=>{
+      const c = x.c, sug = x.sug;
+      nowTotal += Number(c.price||0);
+      newTotal += sug.suggested == null ? Number(c.price||0) : sug.suggested;
+      const reasons = [];
+      if(x.due) reasons.push(`12+ months since last increase (${fmtDate(x.due.lastIncrease)}), next clean ${fmtDate(x.due.target)}`);
+      if(x.low) reasons.push('Priced below average');
+      let avgCell = '–';
+      if(x.bench != null){
+        const pct = Math.round((x.ownPerHouse / x.bench - 1) * 100);
+        if(x.info.scope === 'all') anyFallback = true;
+        avgCell = `${money(x.bench)}${x.info.scope === 'all' ? ' †' : ''}${sub(pct === 0 ? 'Level' : (pct < 0 ? `${Math.abs(pct)}% below` : `${pct}% above`))}`;
+      }
+      const sugCell = sug.suggested == null ? '–'
+        : `<b>${money(sug.suggested)}</b>${sub(`+${money(sug.rise)} · ${Math.round(sug.rate * 100)}%`)}`;
+      return `<tr>
+        <td>${escapeHtml(c.address||'')}${c.name?`<br><span style="color:#66798A">${escapeHtml(c.name)}</span>`:''}${c.accountNumber?`<br><span style="color:#66798A">Acct #${escapeHtml(c.accountNumber)}</span>`:''}${sub(escapeHtml(reasons.join(' · ')))}</td>
+        <td>${escapeHtml(c.propertyType || 'Not recorded')}</td>
+        <td style="text-align:right;">${money(c.price)}${c.frontsOnly ? sub(`Fronts only · ${money(x.ownPerHouse)} per house`) : ''}</td>
+        <td style="text-align:right;">${avgCell}</td>
+        <td style="text-align:right;">${sugCell}</td>
+      </tr>`;
+    }).join('');
+    grandNow += nowTotal; grandNew += newTotal;
+    body += `<div class="rpt-round-title${idx>0?' rpt-page-break':''}">${escapeHtml(rn)}</div>
+      <div style="font-size:12px; color:#66798A; margin:-2px 0 8px;">${items.length} customer${items.length===1?'':'s'} · now ${money(nowTotal)} per clean → ${money(newTotal)} suggested (+${money(newTotal - nowTotal)})</div>
+      <table class="rpt-table"><thead><tr><th>Customer</th><th>Property</th><th style="text-align:right;">Now</th><th style="text-align:right;">Average per house<br>(this round, this type)</th><th style="text-align:right;">Suggested</th></tr></thead><tbody>${rows}</tbody></table>`;
+  });
+  body += `<div class="rpt-total" style="border-top:2px solid #10344C; padding-top:10px; margin-top:14px; font-size:15px;">All rounds: ${money(grandNow)} per clean now → ${money(grandNew)} suggested (+${money(grandNew - grandNow)})</div>
+    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">Suggested prices: priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half).${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
+  runPrint('Price Review Due, by Round', body, false, false, null);
 }
 
 // Flat, easy-to-tweak uplift figures per reason. frontsToBacks is a fraction

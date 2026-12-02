@@ -1296,7 +1296,7 @@ function openReports(anchor){
     </button>
     <button class="backup-btn" onclick="printPriceReview()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-      <div><div class="t1">Price review due</div><div class="t2">12+ months since last price increase, by next clean; plus anyone priced below their property type's average</div></div>
+      <div><div class="t1">Price review due</div><div class="t2">By round: 12+ months since last price increase, or priced below the round's average for their property type, with a suggested new price</div></div>
     </button>
     <button class="backup-btn" onclick="printUpsellOpportunities()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
