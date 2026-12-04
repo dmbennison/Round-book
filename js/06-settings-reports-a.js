@@ -606,6 +606,15 @@ function renderMarketing(main){
       </div>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px; color:var(--ink-muted); flex-shrink:0;"><path d="M9 18l6-6-6-6"/></svg>
     </button>`;
+  html += `<div class="section-label">Pricing</div>
+    <button class="backup-btn" onclick="openPriceRises()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      <div style="flex:1; min-width:0;">
+        <div class="t1">Price rises</div>
+        <div class="t2" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Schedule the suggested rises, send notices, see who stayed</div>
+      </div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px; color:var(--ink-muted); flex-shrink:0;"><path d="M9 18l6-6-6-6"/></svg>
+    </button>`;
   html += `<div class="section-label">Campaigns</div>`;
   html += campaigns.map(camp=>{
     const sentCount = data.customers.filter(c=>c.marketingCampaign===camp.id).length;
@@ -1259,6 +1268,8 @@ function openReports(anchor){
       {label: 'Monthly schedule', run: () => printSchedule()},
       '-',
       {label: 'Price review due', run: () => printPriceReview()},
+      {label: 'Price rise results', run: () => printPriceRiseResults()},
+      {label: 'Lead sources', run: () => printLeadSources()},
       {label: 'Upsell opportunities', run: () => printUpsellOpportunities()},
       {label: 'Property types', run: () => printPropertyTypesReport()},
       {label: 'Mileage', run: () => printMileageReport()}
@@ -1296,7 +1307,15 @@ function openReports(anchor){
     </button>
     <button class="backup-btn" onclick="printPriceReview()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-      <div><div class="t1">Price review due</div><div class="t2">By round: 12+ months since last price increase, or priced below the round's average for their property type, with a suggested new price</div></div>
+      <div><div class="t1">Price review due</div><div class="t2">By round: 12+ months since last price increase, or priced below the round's average for their property type, with a suggested new price. To apply them, use Price rises in Marketing</div></div>
+    </button>
+    <button class="backup-btn" onclick="printPriceRiseResults()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+      <div><div class="t1">Price rise results</div><div class="t2">Who stayed, paused or left after each price rise, and the net change</div></div>
+    </button>
+    <button class="backup-btn" onclick="printLeadSources()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+      <div><div class="t1">Lead sources</div><div class="t2">Which sources, pages and directories bring enquiries and customers, and what they are worth</div></div>
     </button>
     <button class="backup-btn" onclick="printUpsellOpportunities()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>

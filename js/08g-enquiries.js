@@ -95,7 +95,69 @@ function enqClean(o, id, at){
   // The time shown is when the inbox received it (its clock), never anything the sender put in.
   return { id, at: Number(at) || Date.now(), sent: Number(at) || Date.now(),
     name: str(o.name, 100), phone: str(o.phone, 40), email: str(o.email, 120),
-    services, area: str(o.area, 60), areaOther: str(o.areaOther, 80), message: str(o.message, 1500), source: str(o.source, 60) };
+    services, area: str(o.area, 60), areaOther: str(o.areaOther, 80), message: str(o.message, 1500), source: str(o.source, 60),
+    // Where the visitor came from, added by the website (lead tracking): the page they landed on, a rough source, and an optional ?utm_source tag
+    lp: str(o.lp, 60).toLowerCase().replace(/[^a-z0-9-]/g, ''), ref: str(o.ref, 20).toLowerCase().replace(/[^a-z0-9_-]/g, ''), utm: str(o.utm, 30).toLowerCase().replace(/[^a-z0-9_-]/g, '') };
+}
+
+/* ---------- where enquiries come from (lead tracking) ----------
+   The website adds three short values to each enquiry: lp (the page the visitor landed on, e.g. area-jarrow or service-gutter-cleaning),
+   ref (a rough source: google, facebook, direct...) and utm (the tag on a link like ?utm_source=gbp). They are kept in a small log
+   (settings.leadLog, which travels with live sync) as each website enquiry is first seen, and updated as it becomes a quote or a customer
+   or is removed. The log is what Reports > Lead sources counts, because the inbox itself forgets an enquiry once it has been dealt with.
+   A customer's "How did they find you?" (foundVia) is filled in from this for web enquiries, and can be chosen by hand for anyone else. */
+const LEAD_LABELS = { gbp: 'Google Business Profile', google: 'Google search', bing: 'Bing', apple: 'Apple Maps', facebook: 'Facebook', instagram: 'Instagram',
+  nextdoor: 'Nextdoor', yell: 'Yell', search: 'Another search engine', other: 'Another website', direct: 'Typed the website address',
+  flyer: 'Flyer / leaflet', van: 'Van / signage', 'word-of-mouth': 'Word of mouth', referral: 'Referred by a customer', 'saw-working': 'Saw us working' };
+const LEAD_VIA_OPTIONS = ['word-of-mouth', 'referral', 'gbp', 'google', 'facebook', 'nextdoor', 'yell', 'bing', 'apple', 'instagram', 'flyer', 'van', 'saw-working', 'direct', 'other'];
+const LEAD_PAGE_NAMES = { home: 'Home page', 'service-window-cleaning': 'Window cleaning page', 'service-gutter-cleaning': 'Gutter cleaning page', 'service-fascia-soffit-cleaning': 'Fascia & soffit cleaning page' };
+function leadLabel(key){
+  if(!key) return 'Not recorded';
+  return LEAD_LABELS[key] || (key.charAt(0).toUpperCase() + key.slice(1).replace(/[-_]+/g, ' '));
+}
+function leadChannelKey(x){ return (x && (x.utm || x.ref)) || ''; } // a tagged link wins over the rough source
+function leadPageLabel(lp){
+  if(!lp) return 'Not recorded';
+  if(LEAD_PAGE_NAMES[lp]) return LEAD_PAGE_NAMES[lp];
+  if(lp.indexOf('area-') === 0) return lp.slice(5).split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') + ' area page';
+  return lp;
+}
+function foundViaSelectHtml(current){
+  const opts = LEAD_VIA_OPTIONS.slice();
+  if(current && opts.indexOf(current) < 0) opts.push(current); // a tag of your own, e.g. from a tagged link
+  return `<select id="f_foundVia"><option value="">Not recorded</option>${opts.map(k => `<option value="${escapeAttr(k)}"${k === current ? ' selected' : ''}>${escapeHtml(leadLabel(k))}</option>`).join('')}</select>`;
+}
+function leadLogList(){
+  data.settings = data.settings || {};
+  if(!Array.isArray(data.settings.leadLog)) data.settings.leadLog = [];
+  return data.settings.leadLog;
+}
+// Called with the enquiries just collected: logs each website enquiry the first time it is seen.
+function leadLogSeen(items){
+  const log = leadLogList(), have = new Set(log.map(x => x.id));
+  let changed = false;
+  (items || []).forEach(e => {
+    if((!e.lp && !e.ref && !e.utm) || have.has(e.id)) return; // not from the new-style website form, or already logged
+    log.push({ id: e.id, at: e.sent || e.at || Date.now(), lp: e.lp || '', ref: e.ref || '', utm: e.utm || '', status: 'new' });
+    have.add(e.id); changed = true;
+  });
+  if(changed){
+    const cutoff = Date.now() - 30 * 30 * 86400000; // keep about 30 months
+    data.settings.leadLog = log.filter(x => (x.at || 0) >= cutoff).slice(-800);
+    saveData();
+  }
+}
+// status: 'quote' | 'customer' | 'removed'. The caller saves afterwards.
+function leadLogMark(id, status, customerId){
+  if(!id) return;
+  const x = leadLogList().find(y => y.id === id);
+  if(!x || (x.status === 'customer' && status !== 'customer')) return;
+  x.status = status; x.closedAt = Date.now();
+  if(customerId) x.cid = customerId;
+}
+function enqFoundLine(e){
+  if(!e.lp && !e.ref && !e.utm) return '';
+  return 'Found you via ' + leadLabel(leadChannelKey(e) || 'direct') + (e.lp ? ' · ' + leadPageLabel(e.lp) : '');
 }
 
 /* ---------- the inbox ---------- */
@@ -155,6 +217,7 @@ async function enquiriesRefresh(opts){
       const before = new Set(enq.items.map(x => x.id));
       const fresh = (enq.at || enq.hadCache) ? out.filter(x => !before.has(x.id)) : [];
       enq.items = out; enq.unreadable = unreadable; enq.at = Date.now();
+      leadLogSeen(out);
       if(fresh.length && currentTab !== 'enquiries') toast(fresh.length === 1 ? '📩 New enquiry from ' + (fresh[0].name || 'the website') : '📩 ' + fresh.length + ' new enquiries');
     }
   }catch(e){
@@ -429,6 +492,7 @@ function enquiryCardHtml(e){
           ${contact ? `<div class="cust-name" style="font-size:0.8125rem; font-weight:600; color:var(--ink-muted); margin-top:2px;">${contact}</div>` : ''}
           ${what ? `<div style="font-size:0.8125rem; margin-top:4px; font-weight:700;">${what}</div>` : ''}
           ${e.source ? `<div style="font-size:0.75rem; margin-top:2px; color:var(--ink-muted);">Via ${escapeHtml(e.source)}</div>` : ''}
+          ${enqFoundLine(e) ? `<div style="font-size:0.75rem; margin-top:2px; color:var(--ink-muted);">${escapeHtml(enqFoundLine(e))}</div>` : ''}
           ${e.message ? `<div style="font-size:0.8125rem; margin-top:4px; color:var(--ink-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(e.message)}</div>` : ''}
           <div style="font-size:0.75rem; color:var(--ink-muted); margin-top:4px;">${escapeHtml(enqTime(e.sent || e.at))}</div>
         </div>
@@ -468,6 +532,7 @@ function openEnquiry(id){
     <label>Area</label>
     <div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(enqAreaText(e) || 'Not said')}</div>
     ${e.source ? `<label>How they got in touch</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(e.source)}</div>` : ''}
+    ${enqFoundLine(e) ? `<label>Where they came from</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(enqFoundLine(e).replace('Found you via ', ''))}</div>` : ''}
     ${e.message ? `<label>Message</label><div style="margin:0 2px 14px; white-space:pre-wrap; line-height:1.5;">${escapeHtml(e.message)}</div>` : ''}
     <div class="form-actions" style="display:flex; flex-direction:column; gap:8px;">
       <button class="btn-primary" onclick="enquiryToCustomer('${escapeAttr(e.id)}')">Add as customer</button>
@@ -479,17 +544,17 @@ function openEnquiry(id){
 function enquiryToCustomer(id){
   const e = enq.items.find(x => x.id === id);
   if(!e) return;
-  openCustomerForm(null, { name: e.name, phone: e.phone, email: e.email, notes: (e.source ? 'Enquiry via ' + e.source : 'Website enquiry') + ': ' + enqNotes(e).replace(/\n/g, ' — '), enquiryId: e.id });
+  openCustomerForm(null, { name: e.name, phone: e.phone, email: e.email, notes: (e.source ? 'Enquiry via ' + e.source : 'Website enquiry') + ': ' + enqNotes(e).replace(/\n/g, ' — '), enquiryId: e.id, foundVia: leadChannelKey(e) });
 }
 function enquiryToQuote(id){
   const e = enq.items.find(x => x.id === id);
   if(!e) return;
-  openQuoteForm(null, { name: e.name, phone: e.phone, email: e.email, notes: enqNotes(e), enquiryId: e.id }, () => setTab('enquiries'));
+  openQuoteForm(null, { name: e.name, phone: e.phone, email: e.email, notes: enqNotes(e), enquiryId: e.id, foundVia: leadChannelKey(e) }, () => setTab('enquiries'));
 }
 function enquiryRemove(id){
   appConfirm('Remove this enquiry? It is deleted from the inbox, so it disappears on all your devices. This can’t be undone.', {
     title: 'Remove enquiry', confirmLabel: 'Remove', danger: true,
-    onConfirm: () => { closeSheet(); enquiryHandled(id); toast('Enquiry removed'); }
+    onConfirm: () => { closeSheet(); leadLogMark(id, 'removed'); enquiryHandled(id); saveData(); toast('Enquiry removed'); }
   });
 }
 

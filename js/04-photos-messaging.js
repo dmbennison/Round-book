@@ -1274,7 +1274,7 @@ function bankDetailsBlock(address){
 }
 // Human-readable labels for the message log shown on a customer/job's screen.
 const MESSAGE_LOG_LABELS = {
-  clean: 'Cleaning reminder', review: 'Google review request', textBefore: 'Text before visit', cleanedToday: 'Windows cleaned today', pay: 'Payment reminder',
+  priceRise: 'Price rise notice', clean: 'Cleaning reminder', review: 'Google review request', textBefore: 'Text before visit', cleanedToday: 'Windows cleaned today', pay: 'Payment reminder',
   receipt: 'Receipt', upsell: 'Photo offer sent', quote: 'Quote', repeatQuote: 'Repeat work quote', quoteFollowUp: 'Quote follow-up', quoteCall: 'Follow-up call made', quotePdf: 'Quote sent as PDF', marketing: 'Marketing text'
 };
 // Marketing response pipeline — tracked manually, since there's no way for the app

@@ -530,11 +530,11 @@ function priceReviewSuggestion(price, ownPerHouse, benchmark){
   return { lower, rate, suggested, rise: suggested - price };
 }
 
-function printPriceReview(){
-  // Who is on the report: 12+ months since their last price increase (counting to their next clean), and/or priced more than 15%
-  // below the average for their round and property type (the same >15% as the "💷 Low" badge, so the two always agree).
+// Who is due a price review, with each one's suggested price. Customers whose rise is already scheduled are left out.
+function priceReviewCandidates(){
   const listed = [];
   statCustomers().forEach(c=>{
+    if(c.pendingPrice) return; // already scheduled (see Price rises)
     const lastIncrease = getLastPriceIncreaseDate(c);
     let due = null;
     if(lastIncrease){
@@ -549,6 +549,13 @@ function printPriceReview(){
     const sug = priceReviewSuggestion(c.price, ownPerHouse, bench);
     listed.push({ c, due, low, info, bench, ownPerHouse, sug, roundName: c.round || 'Unassigned' });
   });
+  return listed;
+}
+
+function printPriceReview(){
+  // Who is on the report: 12+ months since their last price increase (counting to their next clean), and/or priced more than 15%
+  // below the average for their round and property type (the same >15% as the "💷 Low" badge, so the two always agree).
+  const listed = priceReviewCandidates();
 
   if(!listed.length){
     runPrint('Price Review Due', '<div class="rpt-empty-note">Nobody is due a price review right now.</div>', false, false, null);
@@ -595,6 +602,272 @@ function printPriceReview(){
   body += `<div class="rpt-total" style="border-top:2px solid #10344C; padding-top:10px; margin-top:14px; font-size:15px;">All rounds: ${money(grandNow)} per clean now → ${money(grandNew)} suggested (+${money(grandNew - grandNow)})</div>
     <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">Suggested prices: priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half).${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
   runPrint('Price Review Due, by Round', body, false, false, null);
+}
+
+// Lead sources: where customers come from. Pure calculation first (so it can be tested), then the printed report.
+// log: settings.leadLog entries {at, lp, ref, utm, status, cid}; customers: data.customers; now: a timestamp.
+// Counts website enquiries from the last 12 months; "became a customer" = the enquiry was turned into a customer (directly, or
+// through a quote). Value is the customers' price per clean, and a yearly estimate (price x 52 / weeks between cleans).
+function leadYearly(c){ return (Number(c.price) || 0) * 52 / (Number(c.frequencyWeeks) || 4); }
+function leadReportData(log, customers, now){
+  const since = now - 365 * 86400000;
+  const byId = {}; (customers || []).forEach(c => { byId[c.id] = c; });
+  const make = () => ({ n: 0, customers: 0, removed: 0, value: 0, yearly: 0 });
+  const bySource = {}, byPage = {}, tot = make();
+  (log || []).filter(x => (x.at || 0) >= since).forEach(x => {
+    const rows = [[bySource, leadChannelKey(x) || 'direct'], [byPage, x.lp || '']];
+    const cust = x.status === 'customer' ? byId[x.cid] : null;
+    const add = r => {
+      r.n++;
+      if(x.status === 'customer'){ r.customers++; if(cust){ r.value += Number(cust.price) || 0; r.yearly += leadYearly(cust); } }
+      if(x.status === 'removed') r.removed++;
+    };
+    rows.forEach(([map, key]) => { add(map[key] = map[key] || make()); });
+    add(tot);
+  });
+  const list = map => Object.keys(map).map(k => Object.assign({ key: k }, map[k])).sort((a, b) => (b.customers - a.customers) || (b.n - a.n) || String(a.key).localeCompare(String(b.key)));
+  // Every customer, by how they said they found you (web conversions are filled in automatically)
+  const all = {};
+  (customers || []).filter(c => !c.paused).forEach(c => {
+    const k = c.foundVia || '';
+    const r = all[k] = all[k] || { n: 0, value: 0, yearly: 0 };
+    r.n++; r.value += Number(c.price) || 0; r.yearly += leadYearly(c);
+  });
+  const allList = Object.keys(all).map(k => Object.assign({ key: k }, all[k])).sort((a, b) => {
+    if(!a.key !== !b.key) return a.key ? -1 : 1; // "Not recorded" last
+    return (b.yearly - a.yearly) || (b.n - a.n);
+  });
+  return { bySource: list(bySource), byPage: list(byPage), total: tot, all: allList, allCount: allList.reduce((n, r) => n + r.n, 0) };
+}
+
+function printLeadSources(){
+  const d = leadReportData((data.settings && data.settings.leadLog) || [], data.customers, Date.now());
+  const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+  const head = (first) => `<thead><tr><th>${first}</th><th style="text-align:right;">Enquiries</th><th style="text-align:right;">Became customers</th><th style="text-align:right;">Rate</th><th style="text-align:right;">Value per clean</th><th style="text-align:right;">Est. a year</th></tr></thead>`;
+  const rowHtml = (label, r) => `<tr><td>${escapeHtml(label)}</td><td style="text-align:right;">${r.n}</td><td style="text-align:right;">${r.customers}</td><td style="text-align:right;">${pct(r.customers, r.n)}</td><td style="text-align:right;">${r.customers ? money(r.value) : '–'}</td><td style="text-align:right;">${r.customers ? money(Math.round(r.yearly)) : '–'}</td></tr>`;
+  let body = '';
+  body += `<div class="rpt-round-title">Website enquiries, last 12 months</div>`;
+  if(!d.total.n){
+    body += `<div class="rpt-empty-note">No website enquiries have been recorded yet. This fills in as new enquiries arrive from the website. It needs the newest website files and Round Book, and the enquiry has to have been sent through the new form.</div>`;
+  } else {
+    body += `<div style="font-size:12px; color:#66798A; margin:-2px 0 8px;">${d.total.n} enquir${d.total.n === 1 ? 'y' : 'ies'} · ${d.total.customers} became customer${d.total.customers === 1 ? '' : 's'} (${pct(d.total.customers, d.total.n)}) · ${money(Math.round(d.total.yearly))} a year in regular work</div>
+      <div style="font-size:13px; font-weight:800; margin:10px 0 4px;">By where they came from</div>
+      <table class="rpt-table">${head('Source')}<tbody>${d.bySource.map(r => rowHtml(leadLabel(r.key), r)).join('')}</tbody></table>
+      <div style="font-size:13px; font-weight:800; margin:14px 0 4px;">By the page they landed on</div>
+      <table class="rpt-table">${head('Page')}<tbody>${d.byPage.map(r => rowHtml(leadPageLabel(r.key), r)).join('')}</tbody></table>`;
+  }
+  body += `<div class="rpt-round-title rpt-page-break">All your customers, by how they found you</div>
+    <div style="font-size:12px; color:#66798A; margin:-2px 0 8px;">${d.allCount} active customer${d.allCount === 1 ? '' : 's'}. Customers from the website are filled in automatically; for the rest, choose “How did they find you?” when you edit a customer.</div>
+    <table class="rpt-table"><thead><tr><th>How they found you</th><th style="text-align:right;">Customers</th><th style="text-align:right;">Share</th><th style="text-align:right;">Value per clean</th><th style="text-align:right;">Est. a year</th></tr></thead><tbody>${
+      d.all.map(r => `<tr><td>${escapeHtml(leadLabel(r.key))}</td><td style="text-align:right;">${r.n}</td><td style="text-align:right;">${pct(r.n, d.allCount)}</td><td style="text-align:right;">${money(r.value)}</td><td style="text-align:right;">${money(Math.round(r.yearly))}</td></tr>`).join('')}</tbody></table>
+    <div style="font-size:11px; color:#66798A; margin-top:10px; line-height:1.5;">“Est. a year” is each customer's price × 52 ÷ weeks between cleans, so it counts regular work only. Put a tag on the website address wherever you list it (for example <b>?utm_source=gbp</b> on Google Business Profile, <b>?utm_source=facebook</b> on Facebook) so each source shows up separately. Google searches are recognised automatically.</div>`;
+  runPrint('Lead Sources', body, false, false, null);
+}
+
+/* ---------- Price rises: schedule the suggested rises, tell customers, and see what happened ----------
+   Marketing > Price rises. You tick who to raise (the same people as Reports > Price review due, with the suggested price filled in
+   and editable), choose the date the new prices start, and the rises are SCHEDULED on each customer (c.pendingPrice). Nothing changes
+   for the customer until that date; you send each a notice text (reuse of the normal text flow) in the meantime. On the start date the
+   new price is applied by priceRisesApplyDue() (price + price history, so they drop off the 12-month list), and a record is kept in
+   c.priceRises. Each batch is also remembered in settings.priceRiseBatches with who was in it and what they paid before, so
+   Reports > Price rise results can show who stayed, paused or left, even for a customer who has since been removed. */
+const DEFAULT_PRICE_RISE_TEMPLATE = "Hi {name}, just letting you know that from {date} the price of your clean will change from {old} to {new}. Thank you for your continued custom, it's much appreciated. {yourname} {company}";
+const PRICE_RISE_NOTICE_DAYS = 28;
+let prState = null; // {from, sel:{id:true}, price:{id:number}}
+
+function prDateLong(iso){
+  const d = iso ? isoToDate(iso) : null;
+  if(!d || isNaN(d)) return iso || '';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
+}
+function priceRiseTemplate(){ return (data.settings && data.settings.priceRiseTemplate) || DEFAULT_PRICE_RISE_TEMPLATE; }
+function priceRiseText(c){
+  const p = c.pendingPrice || {};
+  const firstName = c.name ? c.name.trim().split(' ')[0] : '';
+  return priceRiseTemplate()
+    .replace(/\{name\}/g, firstName || 'there')
+    .replace(/\{old\}/g, money(p.oldPrice != null ? p.oldPrice : c.price))
+    .replace(/\{new\}/g, money(p.price))
+    .replace(/\{date\}/g, prDateLong(p.from))
+    .replace(/\{yourname\}/g, (data.settings && data.settings.yourName) || '')
+    .replace(/\{company\}/g, (data.settings && data.settings.companyName) || '')
+    .replace(/[ \t]{2,}/g, ' ').trim();
+}
+// Turns every scheduled rise whose start date has come into the customer's actual price. Safe to run again and on any device.
+function priceRisesApplyDue(){
+  const today = todayISO();
+  let n = 0;
+  (data.customers || []).forEach(c => {
+    const p = c.pendingPrice;
+    if(!p || !p.from || p.from > today) return;
+    const oldPrice = c.price;
+    c.price = Number(p.price) || c.price;
+    c.priceHistory = c.priceHistory || [];
+    const last = c.priceHistory[c.priceHistory.length - 1];
+    if(!last || last.date !== p.from || last.price !== c.price) c.priceHistory.push({ date: p.from, price: c.price });
+    c.priceRises = c.priceRises || [];
+    if(!c.priceRises.some(r => r.batch === p.batch && r.from === p.from)) c.priceRises.push({ batch: p.batch, from: p.from, oldPrice: p.oldPrice != null ? p.oldPrice : oldPrice, newPrice: c.price });
+    delete c.pendingPrice;
+    n++;
+  });
+  if(n){ saveData(); toast(n === 1 ? '1 scheduled price rise has taken effect' : n + ' scheduled price rises have taken effect'); }
+  return n;
+}
+
+function openPriceRises(){
+  const today = todayISO();
+  if(!prState) prState = { from: addDaysISO(today, PRICE_RISE_NOTICE_DAYS), sel: {}, price: {} };
+  if(!prState.from || prState.from < today) prState.from = addDaysISO(today, PRICE_RISE_NOTICE_DAYS);
+  const cands = priceReviewCandidates();
+  cands.forEach(x => { if(prState.price[x.c.id] == null) prState.price[x.c.id] = x.sug.suggested; });
+  const byRound = {};
+  cands.forEach(x => { (byRound[x.roundName] = byRound[x.roundName] || []).push(x); });
+  const roundNames = Object.keys(byRound).sort((a, b) => a.localeCompare(b));
+  const rowStyle = 'display:flex; align-items:center; gap:10px; padding:9px 10px; margin-bottom:6px; border-radius:10px; background:var(--bg);';
+  const list = roundNames.map(rn => `<div class="section-label" style="margin:10px 2px 6px;">${escapeHtml(rn)}</div>` + byRound[rn].map(x => {
+    const c = x.c, why = [x.due ? '12+ months' : '', x.low ? 'below average' : ''].filter(Boolean).join(' · ');
+    return `<label style="${rowStyle} cursor:pointer;">
+      <input type="checkbox" ${prState.sel[c.id] ? 'checked' : ''} onchange="prToggle('${c.id}', this.checked)" style="width:1.2rem; height:1.2rem; flex:none;">
+      <span style="flex:1; min-width:0; font-size:0.8125rem;"><b>${escapeHtml(c.address || c.name || 'Customer')}</b>${c.name && c.address ? ' · ' + escapeHtml(c.name) : ''}<br><span style="color:var(--ink-muted); font-size:0.75rem;">Now ${money(c.price)} · ${escapeHtml(why)} · ${Math.round(x.sug.rate * 100)}% rule</span></span>
+      <input type="number" value="${prState.price[c.id]}" min="0" step="0.5" oninput="prSetPrice('${c.id}', this.value)" onclick="event.stopPropagation()" aria-label="New price" style="width:4.6rem; flex:none; text-align:right; margin:0;">
+    </label>`;
+  }).join('')).join('');
+  const sched = (data.customers || []).filter(c => c.pendingPrice).sort((a, b) => (a.pendingPrice.from || '').localeCompare(b.pendingPrice.from || '') || String(a.address || '').localeCompare(String(b.address || '')));
+  const schedHtml = sched.length ? `<div class="section-label" style="margin:16px 2px 6px;">Scheduled (${sched.length})</div>` + sched.map(c => {
+    const p = c.pendingPrice;
+    const btn = 'padding:8px 12px; flex:1; width:auto; min-width:0; white-space:nowrap; margin:0;';
+    return `<div style="${rowStyle} flex-direction:column; align-items:stretch; gap:8px;">
+      <span style="font-size:0.8125rem;"><b>${escapeHtml(c.address || c.name || 'Customer')}</b>${c.name && c.address ? ' · ' + escapeHtml(c.name) : ''}<br><span style="color:var(--ink-muted); font-size:0.75rem;">${money(p.oldPrice != null ? p.oldPrice : c.price)} → <b>${money(p.price)}</b> from ${escapeHtml(prDateLong(p.from))} · ${p.noticeAt ? '✓ notice sent ' + escapeHtml(fmtDate(p.noticeAt)) : 'no notice sent yet'}</span></span>
+      <div style="display:flex; gap:8px;">
+        <button class="btn-open" style="${btn}" onclick="prSendNotice('${c.id}')" ${c.phone ? '' : 'disabled'}>${c.phone ? (p.noticeAt ? 'Resend notice' : 'Send notice') : 'No phone number'}</button>
+        <button class="btn-open" style="${btn}" onclick="prCancel('${c.id}')">Cancel rise</button>
+      </div>
+    </div>`;
+  }).join('') : '';
+  const picked = cands.filter(x => prState.sel[x.c.id]).length;
+  openSheet(`
+    <div class="sheet-head">
+      <h2 style="flex:1; min-width:0;">Price rises</h2>
+      <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
+    </div>
+    <p style="color:var(--ink-muted); font-size:0.8125rem; line-height:1.45; margin:0 2px 10px;">Tick who to raise (the same customers as <b>Price review due</b>, with the suggested price filled in; change any of them). Their prices are <b>scheduled</b> for the start date and only change on that day. Send each a notice text before then.</p>
+    ${cands.length ? `
+    <label style="margin-top:0;">New prices start on</label>
+    <input type="date" id="pr_from" value="${prState.from}" min="${today}" onchange="prState.from = this.value">
+    <div style="display:flex; gap:8px; margin:10px 0 4px;">
+      <button class="btn-open" style="padding:8px 12px; flex:1; width:auto; min-width:0; white-space:nowrap; margin:0;" onclick="prSelectAll(true)">Select all</button>
+      <button class="btn-open" style="padding:8px 12px; flex:1; width:auto; min-width:0; white-space:nowrap; margin:0;" onclick="prSelectAll(false)">Clear</button>
+    </div>
+    ${list}
+    <button class="btn-primary" id="pr_go" style="width:100%; margin-top:10px;" onclick="prSchedule()" ${picked ? '' : 'disabled'}>${picked ? `Schedule ${picked} price rise${picked === 1 ? '' : 's'}` : 'Tick customers to schedule'}</button>` : `<div style="padding:12px; border-radius:12px; background:var(--bg); font-size:0.8125rem; margin-bottom:6px;">Nobody is due a price review right now.</div>`}
+    ${schedHtml}
+    <details style="margin-top:16px;"><summary style="font-weight:800; font-size:0.8125rem; cursor:pointer;">Notice wording</summary>
+      <p style="color:var(--ink-muted); font-size:0.75rem; margin:6px 2px;">Use {name}, {old}, {new}, {date}, {yourname} and {company}.</p>
+      <textarea id="pr_tpl" rows="4">${escapeHtml(priceRiseTemplate())}</textarea>
+      <button class="btn-open" style="margin-top:6px;" onclick="prSaveTemplate()">Save wording</button>
+    </details>
+    <button class="btn-open" style="width:100%; margin-top:16px;" onclick="printPriceRiseResults()">See results of past price rises</button>
+  `);
+}
+function prToggle(id, on){ prState.sel[id] = !!on; prRefreshButton(); }
+function prSetPrice(id, v){ prState.price[id] = v; }
+function prSelectAll(on){ priceReviewCandidates().forEach(x => { prState.sel[x.c.id] = on; }); openPriceRises(); }
+function prRefreshButton(){
+  const n = priceReviewCandidates().filter(x => prState.sel[x.c.id]).length, b = document.getElementById('pr_go');
+  if(!b) return;
+  b.disabled = !n; b.textContent = n ? `Schedule ${n} price rise${n === 1 ? '' : 's'}` : 'Tick customers to schedule';
+}
+function prSaveTemplate(){
+  const v = ((document.getElementById('pr_tpl') || {}).value || '').trim();
+  data.settings.priceRiseTemplate = v && v !== DEFAULT_PRICE_RISE_TEMPLATE ? v : '';
+  saveData(); toast('Wording saved');
+}
+function prSchedule(){
+  const from = (document.getElementById('pr_from') || {}).value || prState.from, today = todayISO();
+  if(!from || from < today){ toast('Choose a start date from today onwards'); return; }
+  const picked = priceReviewCandidates().filter(x => prState.sel[x.c.id]);
+  const items = picked.map(x => ({ c: x.c, price: parseFloat(prState.price[x.c.id]) })).filter(i => i.price > 0 && i.price > Number(i.c.price));
+  if(!items.length){ toast(picked.length ? 'The new prices need to be higher than what they pay now' : 'Tick at least one customer'); return; }
+  const skipped = picked.length - items.length;
+  const batch = { id: 'pr' + Date.now().toString(36), at: today, from, members: [] };
+  items.forEach(i => {
+    i.c.pendingPrice = { price: i.price, from, batch: batch.id, oldPrice: i.c.price };
+    batch.members.push({ id: i.c.id, name: i.c.name || '', address: i.c.address || '', round: i.c.round || 'Unassigned', oldPrice: i.c.price, newPrice: i.price });
+  });
+  data.settings.priceRiseBatches = (data.settings.priceRiseBatches || []).concat([batch]).slice(-24);
+  prState.sel = {}; prState.price = {};
+  saveData();
+  toast(`${items.length} price rise${items.length === 1 ? '' : 's'} scheduled for ${prDateLong(from)}` + (skipped ? ` (${skipped} skipped: not higher than now)` : ''));
+  openPriceRises();
+}
+function prCancel(id){
+  const c = data.customers.find(x => x.id === id);
+  if(!c || !c.pendingPrice) return;
+  const bid = c.pendingPrice.batch;
+  delete c.pendingPrice;
+  const b = (data.settings.priceRiseBatches || []).find(x => x.id === bid), m = b && b.members.find(x => x.id === id);
+  if(m) m.cancelled = true;
+  saveData(); toast('Scheduled rise cancelled'); openPriceRises();
+}
+function prSendNotice(id){
+  const c = data.customers.find(x => x.id === id);
+  if(!c || !c.pendingPrice) return;
+  if(!c.phone){ toast('No phone number for this customer'); return; }
+  const text = priceRiseText(c);
+  c.pendingPrice.noticeAt = todayISO();
+  logMessage(c, 'priceRise', { text });
+  saveData();
+  setTimeout(openPriceRises, 500); // the list shows the tick when you come back from your messaging app
+  sendPhoneMessage(c.phone, text);
+}
+
+// What happened to each customer in a batch. lastClean: that customer's latest clean (ISO date) or ''.
+function priceRiseMemberStatus(batch, m, c, today, lastClean){
+  if(!c) return 'left';
+  const applied = (c.priceRises || []).some(r => r.batch === batch.id);
+  if(c.pendingPrice && c.pendingPrice.batch === batch.id) return c.pendingPrice.from > today ? 'scheduled' : 'due';
+  if(!applied) return 'cancelled';
+  if(c.paused) return 'paused';
+  if(lastClean && lastClean >= batch.from) return 'cleaned';
+  const waitDays = Math.max(21, 2 * 7 * (Number(c.frequencyWeeks) || 4));
+  return daysBetween(batch.from, today) > waitDays ? 'quiet' : 'waiting';
+}
+const PRICE_RISE_STATUS = { scheduled: 'Not started yet', due: 'Starting', cleaned: 'Cleaned at the new price', waiting: 'Not due a clean yet', quiet: 'No clean since the rise: check', paused: 'Paused', left: 'Removed', cancelled: 'Cancelled before it started' };
+function priceRiseResultsData(batches, customers, today, lastCleanOf){
+  const byId = {}; (customers || []).forEach(c => { byId[c.id] = c; });
+  return (batches || []).filter(b => b.from <= today).map(b => {
+    const members = b.members.map(m => {
+      const c = byId[m.id];
+      return Object.assign({}, m, { status: m.cancelled ? 'cancelled' : priceRiseMemberStatus(b, m, c, today, c ? lastCleanOf(c) : '') }); // cancelled stays cancelled, even if the customer is later removed
+    });
+    const of = list => members.filter(m => list.indexOf(m.status) >= 0);
+    const stayed = of(['cleaned', 'waiting', 'quiet', 'due', 'scheduled']), lost = of(['left', 'paused']);
+    const sum = (arr, f) => arr.reduce((n, m) => n + f(m), 0);
+    return { batch: b, members, counts: { total: members.filter(m => m.status !== 'cancelled').length, stayed: stayed.length, lost: lost.length, quiet: of(['quiet']).length },
+      gained: sum(stayed, m => m.newPrice - m.oldPrice), lostValue: sum(lost, m => m.oldPrice) };
+  });
+}
+function printPriceRiseResults(){
+  const today = todayISO();
+  const res = priceRiseResultsData((data.settings && data.settings.priceRiseBatches) || [], data.customers, today, c => custStatus(c).lastClean || '').reverse();
+  let body = '';
+  if(!res.length){
+    body = '<div class="rpt-empty-note">No price rises have started yet. Schedule some in Marketing &gt; Price rises; results appear here once their start date has passed.</div>';
+  } else {
+    res.forEach((r, idx) => {
+      const k = r.counts, net = r.gained - r.lostValue;
+      const rows = r.members.filter(m => m.status !== 'cancelled').sort((a, b) => (a.round.localeCompare(b.round)) || String(a.address).localeCompare(String(b.address))).map(m => {
+        const bad = m.status === 'left' || m.status === 'paused' || m.status === 'quiet';
+        return `<tr><td>${escapeHtml(m.address || m.name || 'Customer')}${m.name && m.address ? `<br><span style="color:#66798A">${escapeHtml(m.name)}</span>` : ''}</td><td>${escapeHtml(m.round)}</td><td style="text-align:right;">${money(m.oldPrice)} → ${money(m.newPrice)}</td><td${bad ? ' style="font-weight:800;"' : ''}>${escapeHtml(PRICE_RISE_STATUS[m.status])}</td></tr>`;
+      }).join('');
+      body += `<div class="rpt-round-title${idx > 0 ? ' rpt-page-break' : ''}">Price rise from ${escapeHtml(prDateLong(r.batch.from))}</div>
+        <div style="font-size:12px; color:#66798A; margin:-2px 0 8px;">${k.total} customer${k.total === 1 ? '' : 's'} · ${k.stayed} staying · ${k.lost} paused or removed (${k.total ? Math.round(100 * k.lost / k.total) : 0}%)${k.quiet ? ` · ${k.quiet} with no clean since` : ''}</div>
+        <div style="font-size:13px; margin:0 0 8px;">Extra from those staying: <b>+${money(r.gained)}</b> per clean. Lost with those paused or removed: <b>${money(r.lostValue)}</b> per clean. Net: <b>${net >= 0 ? '+' : '−'}${money(Math.abs(net))}</b> per clean.</div>
+        <table class="rpt-table"><thead><tr><th>Customer</th><th>Round</th><th style="text-align:right;">Price</th><th>What happened</th></tr></thead><tbody>${rows}</tbody></table>`;
+    });
+    body += `<div style="font-size:11px; color:#66798A; margin-top:10px; line-height:1.5;">“Paused” and “Removed” are taken from the customer's record now. “No clean since the rise: check” means they have not been cleaned for more than twice their normal gap since the new price started. Per-clean figures are not yearly figures.</div>`;
+  }
+  runPrint('Price Rise Results', body, false, false, null);
 }
 
 // Flat, easy-to-tweak uplift figures per reason. frontsToBacks is a fraction

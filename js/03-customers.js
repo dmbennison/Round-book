@@ -233,6 +233,8 @@ function openCustomerForm(existing, prefill){
     ${propertyFieldsHtml(c, 'f')}
     <label>Referred by <span style="text-transform:none; font-weight:500; opacity:0.7;">(optional)</span></label>
     <input type="text" id="f_referredBy" value="${escapeAttr(c.referredBy||'')}" placeholder="e.g. Mrs Patterson, 12 Elm Grove">
+    <label>How did they find you? <span style="text-transform:none; font-weight:500; opacity:0.7;">(optional, feeds Reports &gt; Lead sources)</span></label>
+    ${foundViaSelectHtml(c.foundVia || '')}
     <label>Account number <span style="text-transform:none; font-weight:500; opacity:0.7;">(shown on invoices/receipts)</span></label>
     <input type="text" id="f_accountNumber" data-novoice value="${escapeAttr(c.accountNumber || (existing ? '' : String(data.settings.nextAccountNumber)))}" placeholder="e.g. 1001">
     <label>Pays by</label>
@@ -279,6 +281,7 @@ function readCustomerFormFields(){
     frequencyWeeks: document.getElementById('f_freq').value,
     notes: document.getElementById('f_notes').value.trim(),
     referredBy: document.getElementById('f_referredBy').value.trim(),
+    foundVia: (document.getElementById('f_foundVia') || { value: '' }).value,
     textBeforeVisit: document.getElementById('f_textBefore').checked,
     paymentMethod: getFormPayMethod(),
     marketingOptOut: document.getElementById('f_marketingOptOut').checked,
@@ -382,6 +385,7 @@ function finishSavingCustomerForm(id, afterAttempt){
     textBeforeVisit: document.getElementById('f_textBefore').checked,
     paymentMethod: getFormPayMethod(),
     marketingOptOut: document.getElementById('f_marketingOptOut').checked,
+    foundVia: (document.getElementById('f_foundVia') || { value: '' }).value,
     ...readPropertyPayload('f')
   };
   const accountNumberEntered = document.getElementById('f_accountNumber').value.trim();
@@ -429,6 +433,7 @@ function finishSavingCustomerForm(id, afterAttempt){
     data.customers.push(newCust);
     toast('Customer added' + (newCust.deferUntil ? ` — due ${fmtDate(newCust.deferUntil)} with the rest of the round` : ''));
     const fromEnquiry = document.getElementById('f_enquiryId');
+    if(fromEnquiry && fromEnquiry.value && typeof leadLogMark === 'function') leadLogMark(fromEnquiry.value, 'customer', newCust.id); // lead tracking (08g-enquiries.js)
     if(fromEnquiry && fromEnquiry.value && typeof enquiryHandled === 'function') enquiryHandled(fromEnquiry.value); // the website enquiry is dealt with: off the list and out of the inbox
   }
   if(dupeAccount){
@@ -659,6 +664,7 @@ function openCustomerDetail(id){
       ${(s.owed && c.paymentReminderSent) ? `<div style="font-size:0.75rem; font-weight:700; margin-top:4px; opacity:0.85;">🔔 Payment reminder sent ${fmtDate(c.paymentReminderSentDate)}${(c.paymentReminderCount||0) >= 2 ? ` · ⚠ ${c.paymentReminderCount} reminders sent` : ''}</div>` : ''}
     </div>
 
+    ${c.pendingPrice ? `<div style="margin:0 2px 10px; padding:10px 12px; border-radius:12px; background:var(--blue-dim); font-size:0.8125rem; font-weight:700;">💷 New price ${money(c.pendingPrice.price)} from ${escapeHtml(fmtDate(c.pendingPrice.from))} · ${c.pendingPrice.noticeAt ? 'notice sent' : 'notice not sent yet'}</div>` : ''}
     <div class="stat-row">
       <div class="stat"><div class="num">${fmtDate(s.lastClean).split(' ').slice(0,2).join(' ')}</div><div class="lbl">Last cleaned</div></div>
       <div class="stat"><div class="num">${fmtDate(s.lastPaid).split(' ').slice(0,2).join(' ')}</div><div class="lbl">Last paid</div></div>

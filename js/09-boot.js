@@ -765,6 +765,70 @@ async function runSelfTests(){
     eq('lastOf / lastDateOf: empty or missing lists give null', [lastOf([]), lastDateOf(null), lastDateOf([])], [null, null, null]);
   });
 
+  group('lead sources', () => {
+    eq('a tagged link wins over the rough source', leadChannelKey({ utm: 'gbp', ref: 'google' }), 'gbp');
+    eq('no tag: the rough source is used', leadChannelKey({ ref: 'facebook' }), 'facebook');
+    eq('known labels', [leadLabel('gbp'), leadLabel('google'), leadLabel('')], ['Google Business Profile', 'Google search', 'Not recorded']);
+    eq('your own tag is shown tidily', leadLabel('summer-flyer'), 'Summer flyer');
+    eq('page names', [leadPageLabel('home'), leadPageLabel('area-south-shields'), leadPageLabel('service-gutter-cleaning')], ['Home page', 'South Shields area page', 'Gutter cleaning page']);
+    const e = enqClean({ name: 'A', lp: 'Area-Jarrow<b>', ref: 'Google', utm: 'GBP!' }, 'x1', 5);
+    eq('the website values are cleaned when read', [e.lp, e.ref, e.utm], ['area-jarrowb', 'google', 'gbp']);
+    eq('an old-style enquiry has none', [enqClean({ name: 'A' }, 'x2', 5).lp, enqClean({ name: 'A' }, 'x2', 5).utm], ['', '']);
+    const savedLog = data.settings.leadLog, savedC = data.customers, realSave = saveData;
+    saveData = () => {}; // the tests must never write their sample data into the real storage
+    data.settings.leadLog = [];
+    leadLogSeen([{ id: 'e1', sent: Date.now(), lp: 'area-jarrow', ref: 'google', utm: '' }, { id: 'e2', sent: Date.now(), lp: 'home', ref: 'facebook', utm: '' }, { id: 'e3', sent: Date.now(), lp: 'home', ref: 'direct', utm: 'flyer' }, { id: 'e4', sent: Date.now(), lp: '', ref: '', utm: '' }]);
+    eq('website enquiries are logged once; old-style ones are not', data.settings.leadLog.map(x => x.id), ['e1', 'e2', 'e3']);
+    leadLogSeen([{ id: 'e1', sent: Date.now(), lp: 'area-jarrow', ref: 'google', utm: '' }]);
+    eq('seeing the same enquiry again does not duplicate it', data.settings.leadLog.length, 3);
+    data.customers = [{ id: 'c1', price: 20, frequencyWeeks: 4 }, { id: 'c2', price: 10, frequencyWeeks: 2, foundVia: 'facebook' }, { id: 'c3', price: 12, frequencyWeeks: 4, foundVia: 'word-of-mouth' }, { id: 'c4', price: 9, frequencyWeeks: 4, paused: true, foundVia: 'facebook' }];
+    leadLogMark('e1', 'customer', 'c1'); leadLogMark('e2', 'quote'); leadLogMark('e3', 'removed');
+    leadLogMark('e1', 'removed'); // once a customer, a later "removed" must not undo it
+    eq('statuses follow the enquiry', data.settings.leadLog.map(x => x.status), ['customer', 'quote', 'removed']);
+    const r = leadReportData(data.settings.leadLog, data.customers, Date.now());
+    eq('totals: 3 enquiries, 1 customer worth £20 a clean, £260 a year', [r.total.n, r.total.customers, r.total.value, Math.round(r.total.yearly)], [3, 1, 20, 260]);
+    eq('by source: google converted first', r.bySource[0].key, 'google');
+    eq('by source: google row', [r.bySource[0].n, r.bySource[0].customers, r.bySource[0].value], [1, 1, 20]);
+    eq('a tag counts as its own source', r.bySource.some(x => x.key === 'flyer' && x.removed === 1), true);
+    eq('by page has the three pages', r.byPage.map(x => x.key).sort(), ['area-jarrow', 'home']);
+    eq('all customers by source: paused left out, not recorded last', r.all.map(x => [x.key, x.n]), [['facebook', 1], ['word-of-mouth', 1], ['', 1]]);
+    eq('old enquiries (over a year) are left out', leadReportData([{ id: 'o', at: Date.now() - 400 * 86400000, lp: 'home', ref: 'google', status: 'new' }], [], Date.now()).total.n, 0);
+    data.settings.leadLog = savedLog; data.customers = savedC; saveData = realSave;
+  });
+  group('price rises', () => {
+    const realSave = saveData, realToast = toast, savedC = data.customers, savedB = data.settings.priceRiseBatches, savedT = data.settings.priceRiseTemplate;
+    saveData = () => {}; toast = () => {};
+    try{
+      const today = todayISO(), past = addDaysISO(today, -3), future = addDaysISO(today, 10);
+      data.customers = [
+        { id: 'p1', name: 'Anna Smith', price: 10, frequencyWeeks: 4, priceHistory: [{ date: '2025-01-01', price: 10 }], pendingPrice: { price: 12, oldPrice: 10, from: past, batch: 'B1' } },
+        { id: 'p2', name: 'Bob Jones', price: 20, frequencyWeeks: 4, priceHistory: [], pendingPrice: { price: 23, oldPrice: 20, from: future, batch: 'B1', noticeAt: today } }
+      ];
+      eq('a rise whose date has come is applied; a future one waits', [priceRisesApplyDue(), data.customers[0].price, data.customers[1].price], [1, 12, 20]);
+      eq('applied: the price history gets the start date, and a record is kept', [data.customers[0].priceHistory.slice(-1)[0], data.customers[0].priceRises[0], !!data.customers[0].pendingPrice], [{ date: past, price: 12 }, { batch: 'B1', from: past, oldPrice: 10, newPrice: 12 }, false]);
+      eq('running it again changes nothing', [priceRisesApplyDue(), data.customers[0].priceHistory.length, data.customers[0].priceRises.length], [0, 2, 1]);
+      yes('after the rise they drop off the 12-month list (last increase is the start date)', getLastPriceIncreaseDate(data.customers[0]) === past);
+      data.settings.priceRiseTemplate = '';
+      const t = priceRiseText(data.customers[1]);
+      yes('the notice names the customer, old price, new price and date', t.indexOf('Hi Bob,') === 0 && t.indexOf('£20') > 0 && t.indexOf('£23') > 0 && t.indexOf(prDateLong(future)) > 0);
+      yes('no leftover brackets in the notice', t.indexOf('{') < 0);
+      const b = { id: 'B1', from: past };
+      const st = (c, lastClean) => priceRiseMemberStatus(b, {}, c, today, lastClean);
+      const applied = { priceRises: [{ batch: 'B1' }], frequencyWeeks: 4 };
+      eq('status: removed customer', st(null, ''), 'left');
+      eq('status: paused', st(Object.assign({ paused: true }, applied), ''), 'paused');
+      eq('status: cleaned since the rise', st(applied, addDaysISO(past, 1)), 'cleaned');
+      eq('status: a recent rise is just waiting for the next clean', st(applied, addDaysISO(past, -20)), 'waiting');
+      eq('status: long gone quiet since the rise', priceRiseMemberStatus({ id: 'B1', from: addDaysISO(today, -80) }, {}, applied, today, addDaysISO(today, -120)), 'quiet');
+      eq('status: scheduled, and cancelled before it started', [st({ pendingPrice: { batch: 'B1', from: future } }, ''), st({ priceRises: [] }, '')], ['scheduled', 'cancelled']);
+      const batch = { id: 'B1', from: past, members: [{ id: 'a', oldPrice: 10, newPrice: 12 }, { id: 'b', oldPrice: 20, newPrice: 23 }, { id: 'c', oldPrice: 8, newPrice: 9 }, { id: 'd', oldPrice: 6, newPrice: 7, cancelled: true }] };
+      const cs = [Object.assign({ id: 'a' }, applied), Object.assign({ id: 'b', paused: true }, applied)];
+      const res = priceRiseResultsData([batch, { id: 'B2', from: future, members: [] }], cs, today, c => addDaysISO(past, 2))[0];
+      eq('results: 3 customers (cancelled one left out); a stays, b paused, c removed', [res.counts.total, res.counts.stayed, res.counts.lost], [3, 1, 2]);
+      eq('results: +£2 from the one who stayed, £28 a clean lost with the other two', [res.gained, res.lostValue], [2, 28]);
+      eq('results: a batch that has not started is not shown', priceRiseResultsData([{ id: 'B2', from: future, members: [] }], cs, today, c => '').length, 0);
+    } finally { data.customers = savedC; data.settings.priceRiseBatches = savedB; data.settings.priceRiseTemplate = savedT; saveData = realSave; toast = realToast; }
+  });
   group('price review suggestions', () => {
     eq('round up: 20 × 1.15 is exactly £23', roundUpToPound(20 * 1.15), 23);
     eq('round up: 23.01 becomes £24', roundUpToPound(23.01), 24);

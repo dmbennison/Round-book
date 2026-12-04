@@ -790,6 +790,7 @@ function openQuoteForm(existing, prefill, returnTo){
     <input type="hidden" id="q_fromJobId" value="${escapeAttr((prefill&&prefill.fromJobId)||'')}">
     <input type="hidden" id="q_marketingCustomerId" value="${escapeAttr((existing&&existing.marketingCustomerId)||(prefill&&prefill.marketingCustomerId)||'')}">
     <input type="hidden" id="q_enquiryId" value="${escapeAttr((prefill&&prefill.enquiryId)||'')}">
+    <input type="hidden" id="q_foundVia" value="${escapeAttr((prefill&&prefill.foundVia)||'')}">
     ${prefill&&prefill.enquiryId?`<p style="color:var(--green); font-size:0.75rem; font-weight:700; margin:0 2px 14px;">✅ From a website enquiry — add the address and price</p>`:''}
     ${prefill&&prefill.fromJobId?`<p style="color:var(--green); font-size:0.75rem; font-weight:700; margin:0 2px 14px;">✅ New quote for repeat work — prefilled from a past job</p>`:''}
     <label style="margin-top:0">Address</label>
@@ -906,6 +907,11 @@ function saveQuoteForm(id){
     const newQuote = Object.assign({id: uid()}, payload);
     data.quotes.push(newQuote);
     const fromEnquiry = document.getElementById('q_enquiryId');
+    if(fromEnquiry && fromEnquiry.value){ // remember where the enquiry came from, so the customer it may become is credited to that source
+      newQuote.enquiryId = fromEnquiry.value;
+      const fv = document.getElementById('q_foundVia'); if(fv && fv.value) newQuote.foundVia = fv.value;
+      if(typeof leadLogMark === 'function') leadLogMark(fromEnquiry.value, 'quote');
+    }
     if(fromEnquiry && fromEnquiry.value && typeof enquiryHandled === 'function') enquiryHandled(fromEnquiry.value); // the website enquiry is dealt with (08g-enquiries.js)
     // If this quote was started from a marketing response card's "Quote" button,
     // creating it counts as having done that pending action — reflect that on the card.
@@ -1003,9 +1009,11 @@ function confirmConvertQuoteToCustomer(quoteId){
     priceHistory: [{date: todayISO(), price}],
     order: maxOrder + 1,
     photos: [], paused: false, pauseReason: '', pauseDate: '', textBeforeVisit: false,
+    ...(q.foundVia ? { foundVia: q.foundVia } : {}),
     ...propertyDetailsOf(q)
   };
   data.customers.push(newCustomer);
+  if(q.enquiryId && typeof leadLogMark === 'function') leadLogMark(q.enquiryId, 'customer', newCustomer.id); // lead tracking (08g-enquiries.js)
   setQuoteStatus(q, 'converted', 'Converted to a customer in ' + round);
   q.convertedToCustomerId = newCustomer.id;
   saveData(); closeSheet(); render();

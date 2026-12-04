@@ -1363,6 +1363,7 @@ async function getOsrmRouteGeometry(points){
 /* ---------- rendering ---------- */
 function render(){
   roundPhaseCache = null;
+  if(typeof priceRisesApplyDue === 'function') priceRisesApplyDue(); // scheduled price rises whose start date has come (07-reports-b.js)
   renderBackupBanner();
   renderLastActionBanner();
   renderMarketingFollowUpBanner();
