@@ -4,6 +4,24 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.378
+  - Price rises (Marketing > Pricing): follow through on the price review. The screen lists the same customers as Price review due,
+    by round, with the suggested new price filled in and editable. Tick who to raise, choose the start date (suggested 4 weeks
+    ahead) and Schedule. Nothing changes for the customer until that day. Scheduled customers are listed with Send notice (opens a
+    text with the old price, new price and date; the wording can be edited and is saved) and Cancel rise. On the start date the new
+    price is applied automatically, the date goes into the price history (so they leave the 12-month list) and a record is kept.
+    Anyone with a rise scheduled is left off the price review report and shows a 💷 line on their card
+  - Reports > Price rise results: for each rise that has started, who is staying, paused, removed or not cleaned since, the extra per
+    clean from those staying, the value lost with those who paused or left, and the net change
+  - Lead sources: Round Book now records where each website enquiry came from (the page they landed on, a rough source such as
+    Google or Facebook, and an optional ?utm_source tag on the link) and shows it on the enquiry. It is carried through quotes to the
+    customer, who gets "How did they find you?" filled in (also a new optional field on every customer, for everyone who did not
+    come from the website). Reports > Lead sources counts enquiries and customers won by source and by landing page for the last
+    12 months, with their value, and shows all customers by how they found you. Needs the newest website files as well
+  - Fixed while testing: a customer's "How did they find you?" is saved on the customer form
+  - Self-tests added for the price rise rules, the results, the lead log and the lead report (the tests that save data now do it in a
+    way that cannot touch your real data)
+
 Version 1.377
   - Price review report (Reports > Price review due) is now grouped by round, one round to a page, with the round's value per clean
     now and what it would become (and an overall total at the end). The two old lists (12+ months since the last price increase,
