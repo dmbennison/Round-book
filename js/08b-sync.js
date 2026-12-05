@@ -343,15 +343,45 @@ async function syncStoreReceivedPhotos(photoPayloads, meta){
   meta.pendingPhotos = pending;
   return stored;
 }
+/* ---------- passphrase strength ----------
+   The live sync passphrase decides everything: the room's address and the encryption key both come from it, and anyone who guesses it
+   can find and decrypt the room. So a NEW passphrase (or backup password) must be at least 12 characters and not an obvious guess,
+   and the app can suggest a random one. (Entering an existing passphrase on another device is not checked, so nobody is locked out.) */
+const PASSPHRASE_MIN = 12;
+const WEAK_PASSPHRASES = ['password', 'passw0rd', 'qwerty', 'letmein', 'iloveyou', 'welcome', 'admin', 'monkey', 'dragon', 'football', 'abc123',
+  'roundbook', 'crystalclean', 'crystal', 'windowcleaner', 'windowcleaning', 'cleaning', 'windows', '123456789', '1234567890', 'qwertyuiop'];
+// Returns a sentence saying what is wrong with a new passphrase, or '' if it is acceptable.
+function passphraseProblem(pw){
+  const s = String(pw || '').normalize('NFKC');
+  if(s.length < PASSPHRASE_MIN) return 'Please use at least ' + PASSPHRASE_MIN + ' characters. Several unrelated words works well, or use the suggestion.';
+  if(new Set(s.toLowerCase().split('')).size < 6) return 'That uses too few different characters. Several unrelated words works well, or use the suggestion.';
+  const flat = s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if(WEAK_PASSPHRASES.some(w => flat.indexOf(w) === 0 && flat.length <= w.length + 4)) return 'That is too easy to guess. Several unrelated words works well, or use the suggestion.';
+  return '';
+}
+// Four random pronounceable words (about 77 bits), easy to read out and type, e.g. bakuzo-ledimo-sorafe-tivumi
+function suggestPassphrase(){
+  const C = 'bcdfghjklmnprstvz', V = 'aeiou', out = [];
+  const pick = (str, buf, i) => str.charAt(buf[i] % str.length);
+  for(let w = 0; w < 4; w++){
+    const buf = crypto.getRandomValues(new Uint32Array(6));
+    let word = '';
+    for(let i = 0; i < 3; i++) word += pick(C, buf, i * 2) + pick(V, buf, i * 2 + 1);
+    out.push(word);
+  }
+  return out.join('-');
+}
+
 /* ---------- passphrase prompts (used by live sync) ---------- */
 function syncAskNewPassphrase(){
   return new Promise(resolve => {
-    appConfirm('Choose a passphrase to protect your synced data. Make it long — four random words is good. You\'ll type it once on each of your other devices. It can\'t be recovered if you lose it.', {
+    appConfirm('Choose a passphrase to protect your synced data: at least ' + PASSPHRASE_MIN + ' characters, and not something anyone could guess. A suggestion: ' + suggestPassphrase() + ' (press and hold to copy it, and keep it in a password manager). You\'ll type it once on each of your other devices. It can\'t be recovered if you lose it.', {
       title:'Create sync passphrase', confirmLabel:'Next', danger:false,
-      input:{type:'password', placeholder:'Passphrase (8+ characters)'},
+      input:{type:'password', placeholder:'Passphrase (' + PASSPHRASE_MIN + '+ characters)'},
       onCancel: () => resolve(null),
       onConfirm: (pw1) => {
-        if(!pw1 || pw1.length < 8){ appAlert('Please use at least 8 characters.', {title:'Sync passphrase', onConfirm: () => resolve(null)}); return; }
+        const bad = passphraseProblem(pw1);
+        if(bad){ appAlert(bad, {title:'Sync passphrase', onConfirm: () => resolve(syncAskNewPassphrase())}); return; } // ask again with a fresh suggestion
         appConfirm('Type the passphrase again to confirm it.', {
           title:'Confirm passphrase', confirmLabel:'Create', danger:false,
           input:{type:'password', placeholder:'Passphrase again'},

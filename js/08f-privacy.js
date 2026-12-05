@@ -18,12 +18,13 @@
 // Ask for a new password twice. Resolves with the password, or null if cancelled.
 function exportAskPassword(what){
   return new Promise(resolve => {
-    appConfirm(`Choose a password for this ${what}. Use 8 or more characters. Anyone with the file and the password can read it, and if the password is lost the file can't be opened \u2014 it can't be recovered.`, {
+    appConfirm(`Choose a password for this ${what}: at least ${PASSPHRASE_MIN} characters and not something anyone could guess. A suggestion: ${suggestPassphrase()} (press and hold to copy it). Anyone with the file and the password can read it, and if the password is lost the file can't be opened \u2014 it can't be recovered.`, {
       title:'Password-protect', confirmLabel:'Next', danger:false,
-      input:{type:'password', placeholder:'Password (8+ characters)'},
+      input:{type:'password', placeholder:'Password (' + PASSPHRASE_MIN + '+ characters)'},
       onCancel: () => resolve(null),
       onConfirm: (pw1) => {
-        if(!pw1 || pw1.length < 8){ appAlert('Please use at least 8 characters.', {title:'Password', onConfirm: () => resolve(null)}); return; }
+        const bad = passphraseProblem(pw1);
+        if(bad){ appAlert(bad, {title:'Password', onConfirm: () => resolve(exportAskPassword(what))}); return; }
         appConfirm('Type the password again to confirm it.', {
           title:'Confirm password', confirmLabel:'Protect', danger:false,
           input:{type:'password', placeholder:'Password again'},

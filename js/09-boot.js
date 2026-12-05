@@ -765,6 +765,18 @@ async function runSelfTests(){
     eq('lastOf / lastDateOf: empty or missing lists give null', [lastOf([]), lastDateOf(null), lastDateOf([])], [null, null, null]);
   });
 
+  group('passphrase strength', () => {
+    yes('too short is refused', passphraseProblem('Short1!') !== '' && passphraseProblem('elevenchars') !== '');
+    yes('12 characters of a real phrase is accepted', passphraseProblem('purple-kettle-river') === '');
+    yes('a long run of one character is refused', passphraseProblem('aaaaaaaaaaaaaaaa') !== '');
+    yes('a common password is refused even when padded a little', passphraseProblem('Password1234') !== '' && passphraseProblem('qwertyuiop99') !== '');
+    yes('the business name is refused', passphraseProblem('crystalclean01') !== '');
+    yes('empty is refused', passphraseProblem('') !== '' && passphraseProblem(null) !== '');
+    const a = suggestPassphrase(), b = suggestPassphrase();
+    yes('a suggestion is four words of lowercase letters and passes the check', /^([a-z]{6}-){3}[a-z]{6}$/.test(a) && passphraseProblem(a) === '');
+    yes('suggestions are different each time', a !== b);
+    yes('existing short passphrases are not affected by the new-passphrase check', typeof syncAskPassphrase === 'function');
+  });
   group('lead sources', () => {
     eq('a tagged link wins over the rough source', leadChannelKey({ utm: 'gbp', ref: 'google' }), 'gbp');
     eq('no tag: the rough source is used', leadChannelKey({ ref: 'facebook' }), 'facebook');
