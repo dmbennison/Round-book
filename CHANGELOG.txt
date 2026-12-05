@@ -4,6 +4,24 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.379
+  - Security review. Stronger passphrases: a NEW sync passphrase or backup password must now be at least 12 characters (it was 8) and not
+    an obvious guess (common passwords, the business name, one repeated character). The prompt suggests a random one (four short
+    pronounceable words, about 77 bits, such as vohazu-nucade-tagota-fufobu) and, if you type a weak one, asks again instead of
+    cancelling. Entering your existing passphrase on another device is unchanged, so nobody is locked out. The sync passphrase matters
+    most because the room's address and the encryption key both come from it. If yours is short or guessable, set live sync up again
+    with a new one
+  - Checked that customer, enquiry, quote, job and message text cannot run code when shown: an automated attack test put script
+    payloads into every kind of typed field (customers, jobs, quotes, campaigns, messages, enquiries, lead sources, price rises,
+    device names and more) and opened or printed 77 screens and reports. None ran the code, and a deliberate unsafe insert was
+    detected, so the test itself is proven. No change was needed
+  - User guide (Backup) has a new "Keeping Round Book secure" note: a passcode on every device, strong passphrases, two-step sign-in
+    on GitHub, Cloudflare, your domain and email, and keeping everything up to date
+  - Worker (worker.js): alerts are now only ever sent to real browser push services (Google, Mozilla, Apple and Microsoft); any other
+    address a device tries to register is refused, so a registration can never make the worker call an arbitrary website. Every
+    response also now says it must not be treated as another file type (X-Content-Type-Options: nosniff). Needs redeploying
+  - Added self-tests for the passphrase rules and suggestions
+
 Version 1.378
   - Price rises (Marketing > Pricing): follow through on the price review. The screen lists the same customers as Price review due,
     by round, with the suggested new price filled in and editable. Tick who to raise, choose the start date (suggested 4 weeks
