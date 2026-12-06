@@ -168,9 +168,10 @@ function renderTodayHome(main){
   const todayRunOn = !!todayRunState();
   const todayModel = todayListModel();
   const mEntry = todayMileageEntry();
-  const mStartText = (mEntry && mEntry.start!=null) ? mEntry.start : 'Tap to log';
-  const mFinishText = (mEntry && mEntry.start!=null) ? ((mEntry.end!=null) ? mEntry.end : 'Tap to log') : '—';
-  const mTotalText = (mEntry && mEntry.start!=null && mEntry.end!=null) ? (mEntry.end - mEntry.start).toFixed(1) : '—';
+  const mModel = mileageTileModel(mEntry);
+  const mStartText = mModel.start != null ? mModel.start : 'Tap to log';
+  const mFinishText = mModel.start != null ? (mModel.finish != null ? mModel.finish : 'Tap to log') : '—';
+  const mTotalText = mModel.total.toFixed(1);
 
   // Wide screens (iPad sideways / computer): an optional view-only copy of the day's list, which takes the place of the Text and Mileage tiles (02b-today-run.js).
   const wideListHtml = (!todayRunOn && todayWideListOn()) ? todayReadOnlyListHtml(todayModel) : '';
@@ -214,16 +215,16 @@ function renderTodayHome(main){
       </div>
       <div class="today-tile mileage-tile" onclick="openMileageEntry();" style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px;">
         <div style="min-width:0;">
-          <div style="font-size:0.8125rem; font-weight:800; color:var(--ink);">Mileage</div>
+          <div style="font-size:0.8125rem; font-weight:800; color:var(--ink);">Mileage${mModel.trips > 1 ? ` · trip ${mModel.trips}` : ''}</div>
           <div style="display:flex; gap:18px; margin-top:6px;">
             <div><div class="lbl" style="font-size:0.625rem;">Start</div><div style="font-size:1.0625rem; font-weight:800; color:var(--ink); margin-top:2px;">${mStartText}</div></div>
             <div><div class="lbl" style="font-size:0.625rem;">Finish</div><div style="font-size:1.0625rem; font-weight:800; color:var(--ink); margin-top:2px;">${mFinishText}</div></div>
           </div>
         </div>
-        ${(mEntry && mEntry.start!=null && mEntry.end!=null) ? `
+        ${mModel.hasDone ? `
         <div style="text-align:right; flex-shrink:0;">
           <div class="num" style="font-size:1.5rem;">${mTotalText}</div>
-          <div class="lbl" style="margin-top:2px;">miles</div>
+          <div class="lbl" style="margin-top:2px;">miles${mModel.trips > 1 ? ` · ${mModel.trips} trips` : ''}</div>
         </div>` : ''}
       </div>
       ${todaysJobs.length ? `<div class="today-tile jobs-tile" onclick="setTab('jobs');">
@@ -257,85 +258,207 @@ function renderTodayHome(main){
 }
 
 /* ---------- mileage tracking ----------
-   data.mileageLog: [{date, start, end}] — one entry per day. Tapping the
-   Today tile the first time each day asks for the start reading, tapping it
-   again asks for the end reading, and tapping it a third time (once both are
-   in) opens a small summary with edit/clear options. */
+   data.mileageLog: [{date, trips:[{id, start, end, desc}], start, end}] — one entry per day, holding any number of TRIPS, each with its
+   own odometer start and end and an optional description (e.g. "Round 1", "Supplies", "Quote at Park Lane"). The day's miles are the total
+   of its finished trips. start/end on the entry are just a copy of the FIRST trip, kept so an older copy of the app on another device still
+   shows something; entries from before trips existed (just start/end) are read as a single trip by mileageTrips() and are upgraded the
+   first time they are changed.
+   Tapping the Today tile: with no trips it asks for a start reading; with a trip under way it asks for that trip's end reading; once every
+   trip is finished it opens the list of today's trips, where you can add another, edit one, or remove one. */
+function mileageNewId(){ return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+function mileageTrips(entry){
+  if(!entry) return [];
+  if(Array.isArray(entry.trips)) return entry.trips;
+  if(entry.start != null || entry.end != null) return [{ id: 't1', start: entry.start, end: entry.end, desc: '' }];
+  return [];
+}
+function mileageEnsureTrips(entry){ if(!Array.isArray(entry.trips)) entry.trips = mileageTrips(entry).map(t => Object.assign({}, t)); return entry.trips; }
+function mileageMirror(entry){ const t = (entry.trips || [])[0]; entry.start = t ? t.start : null; entry.end = t ? t.end : null; }
+function mileageTripMiles(t){ return (t && t.start != null && t.end != null && Number(t.end) >= Number(t.start)) ? Number(t.end) - Number(t.start) : 0; }
+function mileageDayMiles(entry){ return mileageTrips(entry).reduce((n, t) => n + mileageTripMiles(t), 0); }
+function mileageOpenTrip(entry){ return mileageTrips(entry).find(t => t.start != null && t.end == null) || null; }
 function todayMileageEntry(){
   data.mileageLog = data.mileageLog || [];
   return data.mileageLog.find(e=>e.date===todayISO());
 }
 function mileageTileState(entry){
   entry = entry !== undefined ? entry : todayMileageEntry();
-  if(!entry || entry.start==null) return 'start';
-  if(entry.end==null) return 'end';
+  if(!mileageTrips(entry).length) return 'start';
+  if(mileageOpenTrip(entry)) return 'end';
   return 'done';
 }
-function openMileageEntry(forceMode){
+// What the Today tile shows: the trip under way (or the last one), and the day's total so far.
+function mileageTileModel(entry){
+  const trips = mileageTrips(entry);
+  const cur = mileageOpenTrip(entry) || trips[trips.length - 1] || null;
+  return { trips: trips.length, start: cur ? cur.start : null, finish: cur ? cur.end : null, total: mileageDayMiles(entry), hasDone: trips.some(t => t.end != null) };
+}
+// Picks up where the last finished trip ended (today, else the last logged day), so most of the time it's just confirming a number.
+function mileageSuggestedStart(entry){
+  const todays = mileageTrips(entry).filter(t => t.end != null);
+  if(todays.length) return todays[todays.length - 1].end;
+  const prior = (data.mileageLog || []).filter(e => e.date !== todayISO()).sort((a, b) => b.date.localeCompare(a.date));
+  for(const e of prior){ const done = mileageTrips(e).filter(t => t.end != null); if(done.length) return done[done.length - 1].end; }
+  return '';
+}
+// The last dozen different descriptions used, offered as suggestions when typing a new one.
+function mileageRecentDescs(){
+  const out = [];
+  (data.mileageLog || []).slice().sort((a, b) => b.date.localeCompare(a.date)).forEach(e => {
+    mileageTrips(e).slice().reverse().forEach(t => { const d = (t.desc || '').trim(); if(d && out.indexOf(d) < 0 && out.length < 12) out.push(d); });
+  });
+  return out;
+}
+function mileageDescFieldHtml(value){
+  return `<label>What was this trip for? <span style="text-transform:none; font-weight:500; opacity:0.7;">(optional)</span></label>
+    <input type="text" id="mileage_desc" maxlength="80" list="mileage_desc_list" value="${escapeAttr(value || '')}" placeholder="e.g. Round 1, supplies, quote visit">
+    <datalist id="mileage_desc_list">${mileageRecentDescs().map(d => `<option value="${escapeAttr(d)}">`).join('')}</datalist>`;
+}
+function openMileageEntry(forceMode, tripId){
   const entry = todayMileageEntry();
   const state = mileageTileState(entry);
   if(!forceMode && state === 'done'){ openMileageSummary(); return; }
   const mode = forceMode || state;
-  if(mode === 'end' && (!entry || entry.start==null)){ toast('Log a start reading first'); return; }
-  // Suggests picking up where the last logged day left off, so most days it's
-  // just confirming a number rather than typing the full odometer reading.
-  const priorEntries = (data.mileageLog||[]).filter(e=>e.end!=null && e.date !== todayISO()).sort((a,b)=>b.date.localeCompare(a.date));
-  const suggestedStart = mode==='start' && priorEntries.length ? priorEntries[0].end : '';
+  const trips = mileageTrips(entry);
+  let trip = tripId ? (trips.find(t => t.id === tripId) || null) : (mode === 'end' ? mileageOpenTrip(entry) : null);
+  if(mode === 'end' && !trip){ toast('Log a start reading first'); return; }
+  const n = trip ? trips.indexOf(trip) + 1 : trips.length + 1;
+  // "day" wording while it is the only trip of the day, "trip N" once there is more than one
+  const title = mode === 'start' ? ((trip ? trips.length === 1 : trips.length === 0) ? 'Start of day mileage' : 'Start of trip ' + n) : (trips.length === 1 ? 'End of day mileage' : 'End of trip ' + n);
+  const value = mode === 'start' ? (trip ? trip.start : mileageSuggestedStart(entry)) : (trip.end != null ? trip.end : '');
   openSheet(`
     <div class="sheet-head">
-      <h2 style="flex:1; min-width:0;">${mode==='start' ? 'Start of day mileage' : 'End of day mileage'}</h2>
+      <h2 style="flex:1; min-width:0;">${title}</h2>
       <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
     </div>
     <label style="margin-top:0;">Odometer reading now</label>
-    <input type="number" id="mileage_input" inputmode="decimal" step="0.1" min="0" value="${mode==='start' ? suggestedStart : (entry && entry.end!=null ? entry.end : '')}" placeholder="e.g. 45210">
-    ${mode==='end' ? `<p style="color:var(--ink-muted); font-size:0.75rem; margin:6px 2px 0; line-height:1.5;">Started today at ${entry.start}.</p>` : ''}
+    <input type="number" id="mileage_input" inputmode="decimal" step="0.1" min="0" value="${value}" placeholder="e.g. 45210">
+    ${mode === 'end' ? `<p style="color:var(--ink-muted); font-size:0.75rem; margin:6px 2px 0; line-height:1.5;">Started at ${trip.start}.</p>` : ''}
+    ${mileageDescFieldHtml(trip ? trip.desc : '')}
     <div class="form-actions">
-      <button class="btn-primary" onclick="saveMileageEntry('${mode}')">Save</button>
+      <button class="btn-primary" onclick="saveMileageEntry('${mode}', '${trip ? trip.id : ''}')">Save</button>
     </div>
+    ${trips.length >= 1 && !(mode === 'end' && trips.length === 1) ? `<button class="btn-open" style="width:100%; margin-top:10px;" onclick="openMileageSummary()">See today's trips</button>` : ''}
   `, () => setTab('today'));
 }
-function saveMileageEntry(mode){
+function saveMileageEntry(mode, tripId){
   const raw = document.getElementById('mileage_input').value;
   const val = parseFloat(raw);
   if(raw === '' || isNaN(val) || val < 0){ toast('Enter a valid mileage reading'); return; }
+  const desc = ((document.getElementById('mileage_desc') || {}).value || '').trim().slice(0, 80);
   data.mileageLog = data.mileageLog || [];
   const today = todayISO();
-  let entry = data.mileageLog.find(e=>e.date===today);
-  if(!entry){ entry = {date:today, start:null, end:null}; data.mileageLog.push(entry); }
+  const existing = data.mileageLog.find(e => e.date === today);
+  const entry = existing || { date: today, trips: [], start: null, end: null }; // only added to the log once the reading is accepted
+  const trips = mileageEnsureTrips(entry);
+  let msg;
   if(mode === 'start'){
-    entry.start = val;
-    saveData();
-    toast('Start mileage logged');
+    const trip = tripId ? trips.find(t => t.id === tripId) : null;
+    if(trip){
+      if(trip.end != null && val > trip.end){ toast('Start reading should not be more than the end reading'); return; }
+      trip.start = val; trip.desc = desc;
+      msg = 'Trip updated';
+    } else {
+      const prevEnd = trips.filter(t => t.end != null).reduce((m, t) => Math.max(m, t.end), -1);
+      if(val < prevEnd){ toast('That is lower than your last reading today (' + prevEnd + ')'); return; }
+      trips.push({ id: mileageNewId(), start: val, end: null, desc });
+      msg = trips.length > 1 ? 'Trip ' + trips.length + ' started' : 'Start mileage logged';
+    }
   } else {
-    if(val < entry.start){ toast('End mileage should be more than the start reading'); return; }
-    entry.end = val;
-    saveData();
-    toast(`${(val - entry.start).toFixed(1)} miles logged for today`);
+    const trip = tripId ? trips.find(t => t.id === tripId) : mileageOpenTrip(entry);
+    if(!trip){ toast('Log a start reading first'); return; }
+    if(val < trip.start){ toast('End mileage should be more than the start reading'); return; }
+    trip.end = val; trip.desc = desc;
+    msg = `${(val - trip.start).toFixed(1)} miles logged` + (trips.length > 1 ? ` (${mileageDayMiles(entry).toFixed(1)} today)` : ' for today');
   }
+  if(!existing) data.mileageLog.push(entry);
+  mileageMirror(entry);
+  saveData();
+  toast(msg);
   closeSheet();
   render();
 }
 function openMileageSummary(){
   const entry = todayMileageEntry();
-  if(!entry || entry.start==null || entry.end==null) return;
-  const miles = entry.end - entry.start;
+  const trips = mileageTrips(entry);
+  if(!trips.length){ openMileageEntry('start'); return; }
+  const open = mileageOpenTrip(entry);
+  const rows = trips.map((t, i) => `
+    <div style="display:flex; align-items:center; gap:10px; padding:10px 12px; margin-bottom:6px; border-radius:10px; background:var(--bg);">
+      <div style="flex:1; min-width:0; font-size:0.8125rem;"><b style="overflow-wrap:anywhere;">${escapeHtml(t.desc || 'Trip ' + (i + 1))}</b>
+        <div style="color:var(--ink-muted); font-size:0.75rem; margin-top:2px;">${escapeHtml(String(t.start))} → ${t.end != null ? escapeHtml(String(t.end)) : 'in progress'}</div></div>
+      <div style="font-weight:800; font-size:0.875rem; flex:none;">${t.end != null ? mileageTripMiles(t).toFixed(1) + ' mi' : '–'}</div>
+      <button class="btn-open" style="padding:7px 12px; width:auto; flex:none; margin:0;" onclick="openMileageTrip('${t.id}')">Edit</button>
+    </div>`).join('');
   openSheet(`
     <div class="sheet-head">
       <h2 style="flex:1; min-width:0;">Today's mileage</h2>
       <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
     </div>
-    <div class="summary-overall" style="margin-bottom:16px;">
-      <div class="stat"><div class="num">${entry.start}</div><div class="lbl">Start</div></div>
-      <div class="stat"><div class="num">${entry.end}</div><div class="lbl">End</div></div>
-      <div class="stat"><div class="num">${miles.toFixed(1)}</div><div class="lbl">Miles</div></div>
+    <div class="summary-overall" style="margin-bottom:14px;">
+      <div class="stat"><div class="num">${trips.length}</div><div class="lbl">Trip${trips.length === 1 ? '' : 's'}</div></div>
+      <div class="stat"><div class="num">${mileageDayMiles(entry).toFixed(1)}</div><div class="lbl">Miles</div></div>
     </div>
-    <button class="btn-open" style="width:100%; margin-bottom:10px;" onclick="openMileageEntry('start')">Edit start reading</button>
-    <button class="btn-open" style="width:100%; margin-bottom:14px;" onclick="openMileageEntry('end')">Edit end reading</button>
+    ${rows}
+    ${open
+      ? `<button class="btn-primary" style="width:100%; margin:8px 0 14px;" onclick="openMileageEntry('end')">Finish the current trip</button>`
+      : `<button class="btn-primary" style="width:100%; margin:8px 0 14px;" onclick="openMileageEntry('start')">Add another trip</button>`}
     <button class="btn-danger-text" onclick="clearTodayMileage()">Clear today's mileage</button>
   `, () => setTab('today'));
 }
+// One trip: change its readings or description, or remove it.
+function openMileageTrip(tripId){
+  const entry = todayMileageEntry();
+  const trips = mileageTrips(entry);
+  const t = trips.find(x => x.id === tripId);
+  if(!t){ openMileageSummary(); return; }
+  openSheet(`
+    <div class="sheet-head">
+      <h2 style="flex:1; min-width:0;">Trip ${trips.indexOf(t) + 1}</h2>
+      <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
+    </div>
+    <label style="margin-top:0;">Start reading</label>
+    <input type="number" id="mt_start" inputmode="decimal" step="0.1" min="0" value="${t.start != null ? t.start : ''}">
+    <label>End reading <span style="text-transform:none; font-weight:500; opacity:0.7;">(leave empty if the trip is still going)</span></label>
+    <input type="number" id="mt_end" inputmode="decimal" step="0.1" min="0" value="${t.end != null ? t.end : ''}">
+    ${mileageDescFieldHtml(t.desc)}
+    <div class="form-actions">
+      <button class="btn-primary" onclick="saveMileageTrip('${t.id}')">Save</button>
+    </div>
+    <button class="btn-danger-text" onclick="deleteMileageTrip('${t.id}')">Remove this trip</button>
+  `, () => setTab('today'));
+}
+function saveMileageTrip(tripId){
+  const entry = todayMileageEntry();
+  const trip = entry && mileageEnsureTrips(entry).find(x => x.id === tripId);
+  if(!trip) return;
+  const rs = document.getElementById('mt_start').value, re = document.getElementById('mt_end').value;
+  const start = parseFloat(rs), end = re === '' ? null : parseFloat(re);
+  if(rs === '' || isNaN(start) || start < 0){ toast('Enter a valid start reading'); return; }
+  if(end !== null && (isNaN(end) || end < start)){ toast('End mileage should be more than the start reading'); return; }
+  trip.start = start; trip.end = end;
+  trip.desc = ((document.getElementById('mileage_desc') || {}).value || '').trim().slice(0, 80);
+  mileageMirror(entry);
+  saveData();
+  toast('Trip saved');
+  render();
+  openMileageSummary();
+}
+function deleteMileageTrip(tripId){
+  appConfirm('Remove this trip?', { title: 'Remove trip', confirmLabel: 'Remove', onConfirm: () => {
+    const entry = todayMileageEntry();
+    if(!entry) return;
+    const trips = mileageEnsureTrips(entry);
+    entry.trips = trips.filter(t => t.id !== tripId);
+    if(!entry.trips.length) data.mileageLog = data.mileageLog.filter(e => e !== entry); else mileageMirror(entry);
+    saveData();
+    toast('Trip removed');
+    render();
+    if(todayMileageEntry()) openMileageSummary(); else closeSheet();
+  }});
+}
 function clearTodayMileage(){
-  appConfirm("Clear today's mileage entry?", {title:'Clear mileage', confirmLabel:'Clear', onConfirm: () => {
+  appConfirm("Clear all of today's mileage?", {title:'Clear mileage', confirmLabel:'Clear', onConfirm: () => {
     const today = todayISO();
     data.mileageLog = (data.mileageLog||[]).filter(e=>e.date!==today);
     saveData();
@@ -344,56 +467,63 @@ function clearTodayMileage(){
     render();
   }});
 }
-// Catches the case where a start reading was logged on some earlier day but
+// Catches the case where a trip's start reading was logged on some earlier day but
 // the app was never opened again that evening to log the end reading — asks
 // for it the next time the app opens, rather than leaving that day's
 // mileage (and the tax allowance calculated from it) permanently missing.
 function maybeShowMissingMileagePrompt(){
   const today = todayISO();
   const openEntry = (data.mileageLog||[])
-    .filter(e => e.date !== today && e.start!=null && e.end==null)
+    .filter(e => e.date !== today && mileageOpenTrip(e))
     .sort((a,b)=> b.date.localeCompare(a.date))[0];
   if(!openEntry) return false;
-  openMissingMileagePrompt(openEntry);
+  openMissingMileagePrompt(openEntry, mileageOpenTrip(openEntry));
   return true;
 }
-// The date of the entry the "Missing end mileage" sheet is asking about, while it's open (else null). Lets live sync
+// The date (and trip) the "Missing end mileage" sheet is asking about, while it's open (else null). Lets live sync
 // merge underneath it and lets it close itself if the other device has already supplied the reading.
 let missingMileageSheetDate = null;
+let missingMileageTripId = null;
 function refreshMissingMileagePrompt(){
   if(!missingMileageSheetDate) return;
   const e = (data.mileageLog || []).find(x => x.date === missingMileageSheetDate);
-  if(e && e.start != null && e.end == null) return; // still genuinely missing
+  const t = e && mileageTrips(e).find(x => x.id === missingMileageTripId);
+  if(t && t.start != null && t.end == null) return; // still genuinely missing
   closeSheet();
   toast('End mileage was already logged on another device');
 }
-function openMissingMileagePrompt(entry){
+function openMissingMileagePrompt(entry, trip){
   openSheet(`
     <div class="sheet-head">
       <h2 style="flex:1; min-width:0;">Missing end mileage</h2>
       <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
     </div>
-    <p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 16px; line-height:1.5;">You logged a start reading of <b>${entry.start}</b> on ${fmtDate(entry.date)} but never logged an end reading for that day. Enter it now so that day's mileage is counted.</p>
-    <label style="margin-top:0;">End of day odometer reading</label>
-    <input type="number" id="missing_mileage_input" inputmode="decimal" step="0.1" min="${entry.start}" placeholder="e.g. 45260">
+    <p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 16px; line-height:1.5;">You logged a start reading of <b>${trip.start}</b>${trip.desc ? ` for “${escapeHtml(trip.desc)}”` : ''} on ${fmtDate(entry.date)} but never logged an end reading for that trip. Enter it now so that day's mileage is counted.</p>
+    <label style="margin-top:0;">End of trip odometer reading</label>
+    <input type="number" id="missing_mileage_input" inputmode="decimal" step="0.1" min="${trip.start}" placeholder="e.g. 45260">
     <div class="form-actions">
-      <button class="btn-primary" onclick="saveMissingMileageEntry('${entry.date}')">Save</button>
+      <button class="btn-primary" onclick="saveMissingMileageEntry('${entry.date}', '${trip.id}')">Save</button>
     </div>
     <button class="btn-danger-text" onclick="closeSheet()">I'll do it later</button>
-  `, () => { missingMileageSheetDate = null; });
+  `, () => { missingMileageSheetDate = null; missingMileageTripId = null; });
   missingMileageSheetDate = entry.date; // after openSheet, which clears any earlier sheet's callbacks
+  missingMileageTripId = trip.id;
 }
-function saveMissingMileageEntry(date){
+function saveMissingMileageEntry(date, tripId){
   const raw = document.getElementById('missing_mileage_input').value;
   const val = parseFloat(raw);
   const entry = (data.mileageLog||[]).find(e=>e.date===date);
   if(!entry) return;
-  if(raw === '' || isNaN(val) || val < entry.start){ toast('End mileage should be more than the start reading'); return; }
-  entry.end = val;
+  const trip = mileageEnsureTrips(entry).find(t => t.id === tripId) || mileageOpenTrip(entry);
+  if(!trip) return;
+  if(raw === '' || isNaN(val) || val < trip.start){ toast('End mileage should be more than the start reading'); return; }
+  trip.end = val;
+  mileageMirror(entry);
   saveData();
-  toast(`${(val-entry.start).toFixed(1)} miles logged for ${fmtDate(date)}`);
+  toast(`${(val-trip.start).toFixed(1)} miles logged for ${fmtDate(date)}`);
   closeSheet();
   render();
+  maybeShowMissingMileagePrompt(); // another trip may still be missing its end reading
 }
 
 function quoteNeedsFollowUp(q, today){

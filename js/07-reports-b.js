@@ -1025,9 +1025,13 @@ function mileageRateText(r){
   return `${pence(r.high)}/mile for the first ${Number(r.threshold).toLocaleString('en-GB')} miles, ${pence(r.low)}/mile after that`;
 }
 function printMileageReport(){
+  // One row per day: the total of that day's finished trips (older days with just a start and end count as one trip)
   const entries = (data.mileageLog||[])
-    .filter(e=>e.start!=null && e.end!=null && e.end>=e.start)
-    .map(e=>({date:e.date, miles: e.end-e.start}))
+    .map(e=>{
+      const trips = mileageTrips(e).filter(t=>t.start!=null && t.end!=null && Number(t.end)>=Number(t.start));
+      return {date:e.date, miles: trips.reduce((n,t)=>n+(Number(t.end)-Number(t.start)),0), trips};
+    })
+    .filter(d=>d.trips.length)
     .sort((a,b)=>a.date.localeCompare(b.date));
   // The round(s) worked each day, taken from the cleans logged on that date (a customer's
   // cleanHistory entry on that day counts as working their round). Days with only one-off
@@ -1077,7 +1081,13 @@ function printMileageReport(){
     return `<tr><td>${fmtDate(wk)} – ${fmtDate(localISO(end))}</td><td style="text-align:right;">${weekTotals[wk].toFixed(1)}</td></tr>`;
   }).join('');
 
-  const dailyRows = entries.slice().reverse().map(e=>`<tr><td>${fmtDate(e.date)}</td><td>${escapeHtml(roundWorkedText(e.date))}</td><td style="text-align:right;">${e.miles.toFixed(1)}</td></tr>`).join('');
+  // A day with more than one trip, or with trip descriptions, lists each trip under the day's total
+  const dailyRows = entries.slice().reverse().map(e=>{
+    const detail = e.trips.length > 1 || e.trips.some(t=>t.desc);
+    const main = `<tr${detail ? ' style="font-weight:700;"' : ''}><td>${fmtDate(e.date)}</td><td>${escapeHtml(roundWorkedText(e.date))}</td><td style="text-align:right;">${e.miles.toFixed(1)}</td></tr>`;
+    const subs = detail ? e.trips.map((t,i)=>`<tr><td></td><td style="color:#66798A; font-size:11px;">↳ ${escapeHtml(t.desc || 'Trip ' + (i+1))} (${escapeHtml(String(t.start))} → ${escapeHtml(String(t.end))})</td><td style="text-align:right; color:#66798A; font-size:11px;">${(Number(t.end)-Number(t.start)).toFixed(1)}</td></tr>`).join('') : '';
+    return main + subs;
+  }).join('');
 
   const body = `
     <div class="rpt-round-title" style="margin-top:0;">Tax year to date (6 Apr ${tyStart.slice(0,4)} – ${fmtDate(tyEnd)})</div>
@@ -1098,6 +1108,7 @@ function printMileageReport(){
 
     <div class="rpt-round-title">Daily mileage</div>
     <table class="rpt-table"><thead><tr><th>Date</th><th>Round worked</th><th style="text-align:right;">Miles</th></tr></thead><tbody>${dailyRows}</tbody></table>
+    <p style="font-size:11px; color:#66798A; margin-top:8px;">Days with more than one trip, or with trip descriptions, list each trip under the day's total.</p>
   `;
   runPrint('Mileage Report', body, false, false, null);
 }

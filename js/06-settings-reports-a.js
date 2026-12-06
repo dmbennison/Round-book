@@ -1131,8 +1131,18 @@ function dayActivityHtml(iso, canClear){
   section('\ud83d\udcf7 Photos added (' + photos.length + ')', photos.map(p => dayRowHtml(p.label, p.n + (p.n === 1 ? ' photo' : ' photos'), '', p.onclick)));
   section('\ud83d\udcb7 Price set or changed (' + prices.length + ')', prices.sort(byLabel).map(x => dayRowHtml(cLabel(x.c), cSub(x.c), x.price != null ? money(x.price) : '', `searchResultTap('${x.c.id}')`)));
   if(mile){
-    const miles = (mile.end != null && mile.start != null) ? Math.max(0, Number(mile.end) - Number(mile.start)) : null;
-    section('\ud83d\ude97 Mileage', [dayRowHtml('Start ' + (mile.start != null ? escapeHtml(String(mile.start)) : '\u2014') + ' \u00b7 End ' + (mile.end != null ? escapeHtml(String(mile.end)) : '\u2014'), '', miles != null ? miles + ' miles' : '', '')]);
+    const trips = mileageTrips(mile);
+    const rows = trips.map((t, i) => {
+      const done = t.start != null && t.end != null;
+      const miles = done ? Math.max(0, Number(t.end) - Number(t.start)) : null;
+      const readings = 'Start ' + (t.start != null ? escapeHtml(String(t.start)) : '\u2014') + ' \u00b7 End ' + (t.end != null ? escapeHtml(String(t.end)) : '\u2014');
+      // one trip with no description reads as before; otherwise each trip gets its own line
+      return (trips.length === 1 && !t.desc)
+        ? dayRowHtml(readings, '', miles != null ? Number(miles.toFixed(1)) + ' miles' : '', '')
+        : dayRowHtml(escapeHtml(t.desc || 'Trip ' + (i + 1)), readings, miles != null ? Number(miles.toFixed(1)) + ' miles' : '', '');
+    });
+    if(trips.length > 1) rows.push(dayRowHtml('<b>Total</b>', '', Number(mileageDayMiles(mile).toFixed(1)) + ' miles', ''));
+    if(rows.length) section('\ud83d\ude97 Mileage', rows);
   }
   if(note) section('\ud83d\udcdd Day note', [dayRowHtml(escapeHtml(note), '', '', '')]);
   return html;

@@ -765,6 +765,26 @@ async function runSelfTests(){
     eq('lastOf / lastDateOf: empty or missing lists give null', [lastOf([]), lastDateOf(null), lastDateOf([])], [null, null, null]);
   });
 
+  group('mileage trips', () => {
+    const old = { date: '2026-01-05', start: 100, end: 130 };
+    eq('an old-style day reads as one trip', [mileageTrips(old).length, mileageDayMiles(old)], [1, 30]);
+    eq('an old-style day with only a start is one trip still going', [mileageTrips({ date: 'd', start: 50, end: null }).length, !!mileageOpenTrip({ date: 'd', start: 50, end: null })], [1, true]);
+    eq('a day with nothing logged has no trips', [mileageTrips({ date: 'd', start: null, end: null }).length, mileageTrips(undefined).length], [0, 0]);
+    const day = { date: '2026-01-06', trips: [{ id: 'a', start: 100, end: 112.5, desc: 'Round 1' }, { id: 'b', start: 112.5, end: 120, desc: 'Supplies' }, { id: 'c', start: 120, end: null, desc: '' }] };
+    eq('day miles are the total of the finished trips only', mileageDayMiles(day), 20);
+    eq('the trip under way is found', mileageOpenTrip(day).id, 'c');
+    eq('a trip with the end below the start counts as nothing', mileageTripMiles({ start: 50, end: 40 }), 0);
+    mileageMirror(day);
+    eq('the entry keeps a copy of the first trip for older copies of the app', [day.start, day.end], [100, 112.5]);
+    const up = { date: 'd', start: 10, end: 15 }; mileageEnsureTrips(up);
+    eq('an old-style day is upgraded in place when changed', [Array.isArray(up.trips), up.trips[0].start, up.trips[0].end, up.trips[0].desc], [true, 10, 15, '']);
+    eq('tile: trip under way, total so far', [mileageTileModel(day).trips, mileageTileModel(day).start, mileageTileModel(day).finish, mileageTileModel(day).total, mileageTileModel(day).hasDone], [3, 120, null, 20, true]);
+    eq('tile state: none / under way / done', [mileageTileState(undefined), mileageTileState(day), mileageTileState({ date: 'd', trips: [{ id: 'a', start: 1, end: 2 }] })], ['start', 'end', 'done']);
+    const savedLog = data.mileageLog;
+    data.mileageLog = [{ date: '2026-01-04', trips: [{ id: 'x', start: 1, end: 2, desc: 'Supplies' }, { id: 'y', start: 2, end: 3, desc: 'Round 1' }] }, { date: '2026-01-03', start: 1, end: 2 }];
+    eq('recent descriptions are offered, newest first, without repeats', mileageRecentDescs(), ['Round 1', 'Supplies']);
+    data.mileageLog = savedLog;
+  });
   group('passphrase strength', () => {
     yes('too short is refused', passphraseProblem('Short1!') !== '' && passphraseProblem('elevenchars') !== '');
     yes('12 characters of a real phrase is accepted', passphraseProblem('purple-kettle-river') === '');
