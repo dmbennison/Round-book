@@ -4,6 +4,22 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.380
+  - Mileage on Today: more than one trip a day, each with its own description. Tap the tile to log a trip's start reading (it suggests
+    where the last trip ended), tap again to log its end reading, and add a short description to any trip ("Round 1", "Supplies",
+    "Quote at Park Lane"); descriptions you have used before are offered as you type. Once every trip is finished, tapping the tile
+    opens today's trips: Add another trip, Edit a trip's readings or description, or Remove it. The tile shows the day's total and the
+    number of trips. A new trip cannot start below the last reading of the day
+  - If an end reading was forgotten, the "Missing end mileage" prompt next time you open the app now names the trip and its
+    description, and asks again if another trip is still open
+  - The Mileage report adds up every trip (so the weekly, monthly and tax-year totals and the allowance are right), and lists each trip
+    and its description under any day with more than one trip or with descriptions. The day view (Search > a date) lists each trip
+    with a total
+  - Nothing is lost on existing days: a day logged with one start and one end still reads as a single trip and totals the same.
+    Update Round Book on all your devices; a device on an older version only sees the first trip of a day with several
+  - Self-tests added for the trip logic; the attack test (script text in every typed field) was extended to the new mileage screens
+    and report, with no problems found
+
 Version 1.379
   - Security review. Stronger passphrases: a NEW sync passphrase or backup password must now be at least 12 characters (it was 8) and not
     an obvious guess (common passwords, the business name, one repeated character). The prompt suggests a random one (four short
