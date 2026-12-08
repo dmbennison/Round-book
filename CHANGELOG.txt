@@ -4,6 +4,25 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.381
+  - Photos on your website. A new "Recent work" section on the website shows photos of your jobs, each with a caption, and you post
+    them from Round Book: Marketing > Website photos > Add a photo (from your camera or library), write a caption (up to 120
+    characters) and tap Publish on website. You can also open any customer's or job's photo, tap the menu and choose "Put on my
+    website...". The Website photos screen lists what is on the site, lets you change a caption (Save caption) or Remove a photo.
+    The newest 24 are kept; adding one more removes the oldest. A change can take a minute or two to show
+  - Before a photo is sent it is redrawn smaller as a JPEG (a long side of 1280 pixels, smaller still if needed to stay under about
+    400 KB). Redrawing also removes everything hidden in the original file, such as where it was taken and the phone model. The
+    publish screen reminds you that everyone can see it (no house numbers, number plates, faces, names or street addresses)
+  - Turning off website enquiries (which deletes the inbox) now also removes the website photos
+  - Worker (worker.js): new photo gallery on the same inbox. GET /v1/inbox/{inbox}/work lists the photos and GET .../work/{id} returns
+    one (both public, cached by browsers); POST adds one, PUT changes a caption and DELETE removes one (all need the token).
+    Only real JPEGs up to 450 KB are accepted, captions are cleaned and cut to 120 characters, and the oldest is removed beyond 24.
+    Needs redeploying (paste worker.js over the existing one). Nothing changes in the Cloudflare settings
+  - Website: new "Recent work" section on the home page that stays hidden until you have posted a photo (see the website's README)
+  - User guide (Marketing) explains Website photos. Self-tests added for the caption cleaning, the address building and the photo
+    shrinking (including that the shrunken copy carries no location data); the attack test (script text in every typed field) was
+    extended to the Website photos screens, with no problems found
+
 Version 1.380
   - Mileage on Today: more than one trip a day, each with its own description. Tap the tile to log a trip's start reading (it suggests
     where the last trip ended), tap again to log its end reading, and add a short description to any trip ("Round 1", "Supplies",
