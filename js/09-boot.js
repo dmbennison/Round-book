@@ -942,6 +942,20 @@ async function runSelfTests(){
     eq('encryption: uncompressed files (photos) round-trip too', [plainEnv.z, await syncDecrypt(plainEnv, key)], [0, payload]);
   });
 
+  group('Today: total value of the day', () => {
+    const today = todayISO();
+    const rows = [
+      { type:'c', done:true,  obj:{ price:99, cleanHistory:[{date:today, amount:20}, {date:'2000-01-01', amount:500}] } },
+      { type:'c', done:false, obj:{ price:15, cleanHistory:[] } },
+      { type:'c', done:false, obj:{ price:'12.5', cleanHistory:[] } },
+      { type:'j', done:true,  obj:{ price:50 } },
+      { type:'j', done:false, obj:{ price:30 } },
+      { type:'c', done:false, obj:{ cleanHistory:[] } }
+    ];
+    eq('done = what was charged today (not the usual price or older cleans); to do = price; jobs count whether done or not', todayWorkValue(rows), 127.5);
+    eq('nothing today is £0', todayWorkValue([]), 0);
+    eq('no list is £0', todayWorkValue(null), 0);
+  });
   group('website photos: text and addresses', () => {
     eq('caption: control characters and runs of spaces are tidied', workCleanCaption('  Gutters\n  cleared\u0007   in Boldon '), 'Gutters cleared in Boldon');
     eq('caption: cut at 120 characters', workCleanCaption('a'.repeat(300)).length, 120);

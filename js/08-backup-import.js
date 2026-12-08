@@ -232,7 +232,7 @@ const FOCUSED_HELP = {
   today: {
     title: 'Today',
     body: () => [
-      helpP('Your home screen. The big card shows who is due today and how much you have cleaned and been paid so far. Tap a tile to see its list.'),
+      helpP('Your home screen. The big card shows who is due today and the <b>Total</b> value of today’s work (what you have cleaned plus everyone still to do, and today’s one-off jobs), how much you have <b>Cleaned</b> so far and how much you have been <b>Paid</b>. Tap a tile to see its list.'),
       helpP('<b>On a phone (or an iPad held upright)</b>'),
       helpList([
         'Press <b>▶ Start</b> under the big card to swap the tiles for today’s to-do list, in the order you visit them. Swipe the cards just like on the Rounds screen. <b>■ Stop</b> brings the tiles back.',

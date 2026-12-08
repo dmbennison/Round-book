@@ -86,6 +86,20 @@ function todayListModel(){
   return { rows: ordered, done, total, pct: total ? Math.round(done / total * 100) : 0, scope };
 }
 
+// The value of the whole day's work: what has been done (what was actually charged) plus the price of everyone still to do,
+// and every one-off job for the day, done or not. Always the whole day, like the Cleaned and Paid figures beside it,
+// whichever round is picked.
+function todayWorkValue(rows){
+  const today = todayISO();
+  let total = 0;
+  (rows || []).forEach(r => {
+    if(r.type === 'j'){ total += Number(r.obj.price || 0); return; }
+    if(r.done) (r.obj.cleanHistory || []).forEach(e => { if(e.date === today) total += Number(e.amount || 0); });
+    else total += Number(r.obj.price || 0);
+  });
+  return Math.round(total * 100) / 100;
+}
+
 /* ---------- pieces the Today screen draws ---------- */
 // pinned: the note sits inside the pinned top block during a run, so it stays in view above the big card while the
 // list scrolls; a very long note scrolls inside its own box rather than taking over the screen.

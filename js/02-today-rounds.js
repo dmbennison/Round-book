@@ -195,6 +195,7 @@ function renderTodayHome(main){
           ${todaySelectedRound ? `<div class="lbl" style="margin-top:8px; color:#fff;">${escapeHtml(todaySelectedRound)}</div>` : ''}
         </div>
         <div style="display:flex; align-items:flex-start; justify-content:flex-end; flex-wrap:wrap; gap:6px 18px; text-align:right; flex-shrink:0;">
+          <div><div class="num" style="font-size:1.5rem;">${money(todayWorkValue(todayEligibleRows(null)))}</div><div class="lbl">Total</div></div>
           <div><div class="num" style="font-size:1.5rem;">${money(doneToday)}</div><div class="lbl">Cleaned</div></div>
           <div><div class="num" style="font-size:1.5rem;">${money(paidToday)}</div><div class="lbl">Paid</div></div>
         </div>
