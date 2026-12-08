@@ -942,6 +942,42 @@ async function runSelfTests(){
     eq('encryption: uncompressed files (photos) round-trip too', [plainEnv.z, await syncDecrypt(plainEnv, key)], [0, payload]);
   });
 
+  group('website photos: text and addresses', () => {
+    eq('caption: control characters and runs of spaces are tidied', workCleanCaption('  Gutters\n  cleared\u0007   in Boldon '), 'Gutters cleared in Boldon');
+    eq('caption: cut at 120 characters', workCleanCaption('a'.repeat(300)).length, 120);
+    eq('caption: nothing becomes empty text', workCleanCaption(null), '');
+    eq('caption: angle brackets are left as text (they are escaped when shown)', workCleanCaption('<b>x</b>'), '<b>x</b>');
+    const cfg = { url: 'https://w.example/', inboxId: 'a'.repeat(24) };
+    eq('photo address: built from the worker and inbox', workPhotoUrl(cfg, '0123456789abcdef'), 'https://w.example/v1/inbox/' + 'a'.repeat(24) + '/work/0123456789abcdef');
+    eq('photo address: an id that is not 16 hex characters gives nothing', [workPhotoUrl(cfg, '../x'), workPhotoUrl(cfg, '"><img src=x>'), workPhotoUrl(cfg, '')], ['', '', '']);
+    const path = workAddPath('a&b=c#d', 1280.4, 853.6);
+    yes('add path: the caption is encoded so it cannot add or change other settings', path === '/work?c=a%26b%3Dc%23d&w=1280&h=854');
+  });
+  await agroup('website photos: shrinking', async () => {
+    const make = (w, h, noisy) => new Promise(res => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d');
+      if(noisy){ const id = x.createImageData(w, h); for(let i = 0; i < id.data.length; i += 4){ id.data[i] = Math.random() * 255; id.data[i+1] = Math.random() * 255; id.data[i+2] = Math.random() * 255; id.data[i+3] = 255; } x.putImageData(id, 0, 0); }
+      else { x.fillStyle = '#39a'; x.fillRect(0, 0, w, h); }
+      c.toBlob(res, 'image/png');
+    });
+    const big = await workPrepare(await make(3000, 2000, false));
+    eq('big photo: long side cut to 1280, shape kept', [big.w, big.h], [1280, 853]);
+    yes('big photo: comes out as a JPEG under the size limit', big.blob.type === 'image/jpeg' && big.blob.size <= WORK_BYTES_MAX);
+    const small = await workPrepare(await make(400, 300, false));
+    eq('small photo: never enlarged', [small.w, small.h], [400, 300]);
+    const tall = await workPrepare(await make(1500, 3000, false));
+    eq('portrait photo: long side is the height', [tall.w, tall.h], [640, 1280]);
+    const noisy = await workPrepare(await make(2400, 1600, true));
+    yes('very detailed photo: squeezed under the limit rather than refused', noisy.blob.size <= WORK_BYTES_MAX && noisy.blob.type === 'image/jpeg');
+    const bytes = new Uint8Array(await big.blob.arrayBuffer());
+    eq('JPEG starts correctly (what the worker checks)', [bytes[0], bytes[1], bytes[2]], [0xff, 0xd8, 0xff]);
+    let head = ''; for(let i = 0; i < Math.min(bytes.length, 4096); i++) head += String.fromCharCode(bytes[i]);
+    yes('no location or camera data (no Exif block) is carried over', head.indexOf('Exif') === -1);
+    let threw = false; try{ await workPrepare(new Blob(['not a picture'], { type: 'image/jpeg' })); }catch(e){ threw = true; }
+    yes('something that is not a picture is refused', threw);
+  });
+
   const failed = results.filter(r => !r.pass);
   console.log('Round Book self-tests: ' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed');
   failed.forEach(r => console.error('FAIL: ' + r.name + (r.detail ? ' — ' + r.detail : '')));

@@ -26,6 +26,8 @@
    shows as a banner (see openWebsiteOffer, opened from the Marketing tab). It is public by design (every visitor sees it), so it is not encrypted and must
    never hold anything private.
 
+   The same inbox also carries RECENT WORK PHOTOS (a public gallery with a caption per photo, see the section of that name below).
+
    An enquiry can also be added by hand (the + button on the tab: a phone call, a word-of-mouth tip). It is encrypted with the same
    public key and posted to the same inbox, with the inbox token so the bot check and visitor limits don't apply, so it behaves exactly
    like one from the website: it is on all your devices and is dealt with the same way.
@@ -642,6 +644,170 @@ function takeDownOffer(){
       }catch(e){ toast(navigator.onLine === false ? OFFLINE_MSG : 'Couldn’t take it down just now'); }
     }
   });
+}
+
+/* ---------- recent work photos on the website ----------
+   Photos with a caption each, shown in a "Recent work" section of the website. Like the offer banner they are PUBLIC by design
+   (every visitor sees them), so they are not encrypted and must never hold anything private. Each photo is redrawn smaller as a
+   JPEG here first: that keeps it quick to load, and redrawing drops everything hidden in the original file (where it was taken,
+   the phone model). The worker keeps the newest 24 (adding one more removes the oldest). A photo comes either from the phone's
+   camera or library (Marketing > Website photos) or from a customer's photos (Put on my website… in the photo menu). */
+const WORK_CAPTION_MAX = 120;
+const WORK_BYTES_MAX = 420 * 1024;
+const WORK_ID_RE = /^[a-f0-9]{16}$/;
+const work = { items: [], draft: null };
+
+function workCleanCaption(t){ return String(t || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, WORK_CAPTION_MAX); }
+function workPhotoUrl(cfg, id){
+  id = String(id || '');
+  return WORK_ID_RE.test(id) ? `${String(cfg.url || LIVE_SYNC_DEFAULT_URL).replace(/\/+$/, '')}/v1/inbox/${cfg.inboxId}/work/${id}` : '';
+}
+function workAddPath(caption, w, h){ return `/work?c=${encodeURIComponent(workCleanCaption(caption))}&w=${Math.round(w)}&h=${Math.round(h)}`; }
+
+// Redraw the photo smaller as a JPEG (a long side of 1280 pixels, smaller still if the file would be over about 400 KB).
+async function workPrepare(source){
+  const url = URL.createObjectURL(source);
+  try{
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('image')); i.src = url; });
+    if(!img.naturalWidth || !img.naturalHeight) throw new Error('image');
+    for(const [maxDim, q] of [[1280, 0.82], [1100, 0.76], [960, 0.7], [800, 0.65]]){
+      const k = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+      const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', q));
+      if(blob && blob.type === 'image/jpeg' && blob.size <= WORK_BYTES_MAX) return { blob, w, h };
+    }
+  } finally { URL.revokeObjectURL(url); }
+  throw new Error('too big');
+}
+function workDropDraft(){
+  if(work.draft && work.draft.url){ try{ URL.revokeObjectURL(work.draft.url); }catch(e){} }
+  work.draft = null;
+}
+const workHead = title => `<div class="sheet-head"><h2 style="flex:1; min-width:0;">${title}</h2><button class="sheet-close" onclick="workDropDraft(); closeSheet()" aria-label="Close">✕</button></div>`;
+
+async function openWebsitePhotos(){
+  const cfg = enqCfg();
+  if(!cfg){ toast('Set up website enquiries first (Sales → Enquiries)'); return; }
+  workDropDraft();
+  openSheet(workHead('Website photos') + `<p style="color:var(--ink-muted); margin:0 2px;">Checking what is on the website…</p>`);
+  let problem = ''; work.items = [];
+  try{
+    const r = await enqApi(cfg, 'GET', '/work');
+    if(r.status === 404) problem = 'Your Cloudflare worker needs the newest worker.js before photos can be shown on the website.';
+    else if(r.ok && r.json && Array.isArray(r.json.items)) work.items = r.json.items.filter(x => x && WORK_ID_RE.test(String(x.id)));
+    else problem = 'Couldn’t check the website just now.';
+  }catch(e){ problem = navigator.onLine === false ? OFFLINE_MSG : 'Couldn’t reach the website’s service just now.'; }
+  renderWebsitePhotos(problem);
+}
+function renderWebsitePhotos(problem){
+  const cfg = enqCfg(); if(!cfg) return;
+  const rows = work.items.map(it => `
+    <div style="display:flex; gap:10px; align-items:flex-start; margin:0 2px 14px;">
+      <img src="${escapeAttr(workPhotoUrl(cfg, it.id))}" alt="" width="72" height="72" loading="lazy" style="width:72px; height:72px; object-fit:cover; border-radius:10px; border:1px solid var(--line); flex-shrink:0;">
+      <div style="flex:1; min-width:0;">
+        <input type="text" id="workCap_${escapeAttr(it.id)}" maxlength="${WORK_CAPTION_MAX}" value="${escapeAttr(it.caption || '')}" placeholder="Add a caption" style="margin:0;">
+        <div style="display:flex; gap:18px; margin-top:6px; font-size:0.8125rem; font-weight:700;">
+          <button type="button" style="background:none; border:none; padding:4px 0; color:var(--accent); font-weight:700;" onclick="saveWorkCaption('${escapeAttr(it.id)}')">Save caption</button>
+          <button type="button" style="background:none; border:none; padding:4px 0; color:var(--red); font-weight:700;" onclick="removeWorkPhoto('${escapeAttr(it.id)}')">Remove</button>
+        </div>
+      </div>
+    </div>`).join('');
+  openSheet(workHead('Website photos') + `
+    <p style="font-size:0.75rem; color:var(--ink-muted); margin:0 2px 12px; line-height:1.5;">Photos of your recent work, shown with their captions in a “Recent work” section of your website. The newest 24 are kept, so adding one more removes the oldest. A new photo can take a minute or two to appear.</p>
+    ${problem ? `<div style="margin:0 2px 12px; padding:10px 12px; border-radius:12px; background:var(--amber-dim); font-size:0.8125rem; font-weight:700;">${escapeHtml(problem)}</div>` : ''}
+    <input type="file" accept="image/*" id="workFile" style="display:none;" onchange="workFileChosen(this)">
+    <div class="form-actions" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+      <button class="btn-primary" onclick="document.getElementById('workFile').click()"${problem ? ' disabled' : ''}>Add a photo</button>
+    </div>
+    ${rows || (problem ? '' : '<div style="margin:0 2px 14px; font-size:0.8125rem; font-weight:700;">No photos are on the website yet.</div>')}
+    ${work.items.length ? `<p style="font-size:0.75rem; color:var(--ink-muted); margin:0 2px;">${work.items.length} of 24 on the website.</p>` : ''}
+  `);
+}
+async function workFileChosen(input){
+  const file = input && input.files && input.files[0];
+  if(input) input.value = '';
+  if(file) await workBegin(file);
+}
+// source: a File from the phone, or a Blob of a photo already in Round Book.
+async function workBegin(source){
+  if(!enqCfg()){ toast('Set up website enquiries first (Sales → Enquiries)'); return; }
+  toast('Getting the photo ready…');
+  let prepared;
+  try{ prepared = await workPrepare(source); }
+  catch(e){ toast('Couldn’t use that photo — try another one'); return; }
+  workDropDraft();
+  work.draft = { blob: prepared.blob, w: prepared.w, h: prepared.h, url: URL.createObjectURL(prepared.blob) };
+  renderWorkDraft();
+}
+function renderWorkDraft(){
+  const d = work.draft; if(!d) return;
+  openSheet(workHead('New website photo') + `
+    <img src="${escapeAttr(d.url)}" alt="" style="width:100%; max-height:46vh; object-fit:contain; border-radius:12px; background:var(--line); display:block; margin:0 0 12px;">
+    <label style="margin-top:0;">Caption</label>
+    <textarea id="workCaption" rows="2" maxlength="${WORK_CAPTION_MAX}" oninput="workCaptionCount()" placeholder="e.g. Gutters cleared and fascia washed in Boldon"></textarea>
+    <div id="workCaptionN" style="font-size:0.75rem; color:var(--ink-muted); margin:2px 2px 10px; text-align:right;">0 / ${WORK_CAPTION_MAX}</div>
+    <p style="font-size:0.75rem; color:var(--ink-muted); margin:0 2px 12px; line-height:1.5;">Everyone who visits your website can see this photo and caption. Check it doesn’t show house numbers, number plates or people’s faces, keep the caption to the job (no names or street addresses), and if in doubt ask the customer first. The photo is saved smaller and anything hidden in it, such as where it was taken, is removed.</p>
+    <div class="form-actions" style="display:flex; flex-direction:column; gap:8px;">
+      <button class="btn-primary" id="workPublish" onclick="publishWorkPhoto()">Publish on website</button>
+    </div>
+    <button class="btn-danger-text" onclick="workDropDraft(); openWebsitePhotos()" style="color:var(--ink-muted);">Cancel</button>
+  `);
+}
+function workCaptionCount(){
+  const el = document.getElementById('workCaption'), n = document.getElementById('workCaptionN');
+  if(el && n) n.textContent = el.value.length + ' / ' + WORK_CAPTION_MAX;
+}
+async function publishWorkPhoto(){
+  const cfg = enqCfg(), d = work.draft; if(!cfg || !d) return;
+  const caption = workCleanCaption((document.getElementById('workCaption') || {}).value);
+  const btn = document.getElementById('workPublish');
+  if(btn){ btn.disabled = true; btn.textContent = 'Publishing…'; }
+  const again = () => { if(btn){ btn.disabled = false; btn.textContent = 'Publish on website'; } };
+  try{
+    const r = await enqApi(cfg, 'POST', workAddPath(caption, d.w, d.h), d.blob, true);
+    if(r.ok){ workDropDraft(); toast('Photo published — it shows on the website within a minute or two'); openWebsitePhotos(); return; }
+    if(r.status === 404) toast('Your Cloudflare worker needs the newest worker.js first');
+    else if(r.status === 403) toast('The website’s service refused this device');
+    else if(r.status === 413) toast('That photo is too big — try another one');
+    else toast('Couldn’t publish just now — try again');
+  }catch(e){
+    toast(navigator.onLine === false ? OFFLINE_MSG : 'Couldn’t publish just now — try again');
+  }
+  again();
+}
+async function saveWorkCaption(id){
+  const cfg = enqCfg(); if(!cfg || !WORK_ID_RE.test(String(id))) return;
+  const el = document.getElementById('workCap_' + id); if(!el) return;
+  try{
+    const r = await enqApi(cfg, 'PUT', '/work/' + id, JSON.stringify({ caption: workCleanCaption(el.value) }));
+    if(r.ok){ const it = work.items.find(x => x.id === id); if(it) it.caption = workCleanCaption(el.value); toast('Caption saved — it can take a minute or two to change on the website'); }
+    else toast(r.status === 404 ? 'That photo is no longer on the website' : 'Couldn’t save just now — try again');
+  }catch(e){ toast(navigator.onLine === false ? OFFLINE_MSG : 'Couldn’t save just now — try again'); }
+}
+function removeWorkPhoto(id){
+  if(!WORK_ID_RE.test(String(id))) return;
+  appConfirm('Remove this photo from your website? It stays in Round Book if it came from a customer’s photos.', {
+    title: 'Remove photo', confirmLabel: 'Remove', danger: true,
+    onConfirm: async () => {
+      const cfg = enqCfg(); if(!cfg) return;
+      try{
+        const r = await enqApi(cfg, 'DELETE', '/work/' + id);
+        if(r.ok || r.status === 404){ toast('Photo removed — it can take a minute or two to disappear'); openWebsitePhotos(); }
+        else toast('Couldn’t remove it just now — try again');
+      }catch(e){ toast(navigator.onLine === false ? OFFLINE_MSG : 'Couldn’t remove it just now'); }
+    }
+  });
+}
+// From the photo menu on a customer's or job's photo.
+async function putPhotoOnWebsite(){
+  const entry = photoViewerList[photoViewerIndex]; if(!entry) return;
+  if(!enqCfg()){ toast('Set up website enquiries first (Sales → Enquiries)'); return; }
+  try{
+    const blob = await (await fetch(photoEntrySrc(entry))).blob();
+    await workBegin(blob);
+  }catch(e){ toast('Couldn’t open that photo'); }
 }
 
 /* ---------- adding one by hand ---------- */

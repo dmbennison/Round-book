@@ -605,6 +605,14 @@ function renderMarketing(main){
         <div class="t2" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Show a special offer across the top of your website</div>
       </div>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px; color:var(--ink-muted); flex-shrink:0;"><path d="M9 18l6-6-6-6"/></svg>
+    </button>
+    <button class="backup-btn" onclick="openWebsitePhotos()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      <div style="flex:1; min-width:0;">
+        <div class="t1">Website photos</div>
+        <div class="t2" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Post photos of recent work, with a caption each</div>
+      </div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px; color:var(--ink-muted); flex-shrink:0;"><path d="M9 18l6-6-6-6"/></svg>
     </button>`;
   html += `<div class="section-label">Pricing</div>
     <button class="backup-btn" onclick="openPriceRises()">

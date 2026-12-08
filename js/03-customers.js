@@ -1076,6 +1076,7 @@ function openPhotoViewerMenu(anchor){
     {label: 'Share', run: () => sharePhotoViewerEntry()},
     {label: 'Send with an offer…', run: () => openPhotoUpsell()},
     {label: 'Make a before & after photo…', run: () => openBeforeAfter()},
+    {label: 'Put on my website…', run: () => putPhotoOnWebsite()},
     '-',
     {label: 'Delete photo', danger: true, run: () => deletePhotoViewerEntry()},
     '-',
