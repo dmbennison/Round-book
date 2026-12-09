@@ -354,7 +354,7 @@ function saveJobForm(id){
     data.oneOffJobs.push(newJob);
     if(fromQuoteField && fromQuoteField.value){
       const q = data.quotes.find(x=>x.id===fromQuoteField.value);
-      if(q){ setQuoteStatus(q, 'converted', 'Converted to a one-off job'); q.convertedToJobId = newJob.id; }
+      if(q){ setQuoteStatus(q, 'converted', 'Converted to a one-off job'); q.convertedToJobId = newJob.id; if((q.photos||[]).length){ newJob.photos = (newJob.photos||[]).concat(q.photos); q.photos = []; } }
     }
     toast('Job added');
   }
@@ -464,6 +464,7 @@ function quoteCardHtml(q){
       <div class="cust-meta">
         ${quoteStatusBadge(q)}
         ${q.fromJobId ? `<span class="badge anniversary">🔁 Repeat work</span>` : ''}
+        ${(q.photos && q.photos.length) ? `<span class="badge paused">📷 ${q.photos.length}</span>` : ''}
         ${needsFollowUp ? `<span class="badge overdue">⏰ Follow up — ${daysBetween(q.date, today)}d since quoted</span>` : ''}
       </div>
     </div>
@@ -527,6 +528,11 @@ function quoteHistoryEntries(q){
   return entries;
 }
 
+function viewQuotePhoto(id, i){
+  const q = data.quotes.find(x=>x.id===id);
+  if(!q) return;
+  openPhotoLightbox((q.photos||[]).map(p => photoUrlCache.get(p.id) || p.dataUrl || ''), i, () => openQuoteDetail(id));
+}
 function openQuoteDetail(id){
   const q = data.quotes.find(x=>x.id===id);
   if(!q){ closeSheet(); return; }
@@ -579,6 +585,8 @@ function openQuoteDetail(id){
     </div>
 
     ${breakdownHtml}
+
+    ${(q.photos && q.photos.length) ? `<div class="section-label">Photos</div><div style="display:flex; flex-wrap:wrap; gap:8px; margin:0 2px 14px;">${q.photos.map((p, i) => `<img src="${escapeAttr(photoUrlCache.get(p.id) || p.dataUrl || '')}" alt="Photo ${i + 1}" onclick="viewQuotePhoto('${id}', ${i})" style="width:80px; height:80px; object-fit:cover; border-radius:12px; border:1px solid var(--line); cursor:pointer;">`).join('')}</div>` : ''}
 
     ${converted ? `<p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 12px;">✓ This quote has been converted${q.convertedToCustomerId ? ' to a customer' : (q.convertedToJobId ? ' to a one-off job' : '')}.</p>` : `
       <div class="seg-row" style="margin-bottom:12px;">
@@ -791,7 +799,7 @@ function openQuoteForm(existing, prefill, returnTo){
     <input type="hidden" id="q_marketingCustomerId" value="${escapeAttr((existing&&existing.marketingCustomerId)||(prefill&&prefill.marketingCustomerId)||'')}">
     <input type="hidden" id="q_enquiryId" value="${escapeAttr((prefill&&prefill.enquiryId)||'')}">
     <input type="hidden" id="q_foundVia" value="${escapeAttr((prefill&&prefill.foundVia)||'')}">
-    ${prefill&&prefill.enquiryId?`<p style="color:var(--green); font-size:0.75rem; font-weight:700; margin:0 2px 14px;">✅ From a website enquiry — add the address and price</p>`:''}
+    ${prefill&&prefill.enquiryId?`<p style="color:var(--green); font-size:0.75rem; font-weight:700; margin:0 2px 14px;">✅ From a website enquiry — add the address and price${prefill.photoCount?` (its ${prefill.photoCount} photo${prefill.photoCount===1?'':'s'} will be saved with this quote)`:''}</p>`:''}
     ${prefill&&prefill.fromJobId?`<p style="color:var(--green); font-size:0.75rem; font-weight:700; margin:0 2px 14px;">✅ New quote for repeat work — prefilled from a past job</p>`:''}
     <label style="margin-top:0">Address</label>
     <input type="text" id="q_address" value="${escapeAttr(q.address||'')}" placeholder="e.g. 5 Oak Close">
@@ -912,7 +920,11 @@ function saveQuoteForm(id){
       const fv = document.getElementById('q_foundVia'); if(fv && fv.value) newQuote.foundVia = fv.value;
       if(typeof leadLogMark === 'function') leadLogMark(fromEnquiry.value, 'quote');
     }
-    if(fromEnquiry && fromEnquiry.value && typeof enquiryHandled === 'function') enquiryHandled(fromEnquiry.value); // the website enquiry is dealt with (08g-enquiries.js)
+    if(fromEnquiry && fromEnquiry.value && typeof enquiryHandled === 'function'){ // the website enquiry is dealt with (08g-enquiries.js), once its photos (if any) are saved with the quote
+      const eid = fromEnquiry.value;
+      if(typeof enquiryTakePhotos === 'function') enquiryTakePhotos(eid, newQuote).then(n => { if(n) render(); enquiryHandled(eid); }).catch(() => toast('The enquiry’s photos couldn’t be saved, so the enquiry is kept in your inbox'));
+      else enquiryHandled(eid);
+    }
     // If this quote was started from a marketing response card's "Quote" button,
     // creating it counts as having done that pending action — reflect that on the card.
     if(newQuote.marketingCustomerId){
@@ -1008,7 +1020,7 @@ function confirmConvertQuoteToCustomer(quoteId){
     cleanHistory: [], paymentHistory: [],
     priceHistory: [{date: todayISO(), price}],
     order: maxOrder + 1,
-    photos: [], paused: false, pauseReason: '', pauseDate: '', textBeforeVisit: false,
+    photos: (q.photos || []).slice(), paused: false, pauseReason: '', pauseDate: '', textBeforeVisit: false,
     ...(q.foundVia ? { foundVia: q.foundVia } : {}),
     ...propertyDetailsOf(q)
   };
@@ -1016,6 +1028,7 @@ function confirmConvertQuoteToCustomer(quoteId){
   if(q.enquiryId && typeof leadLogMark === 'function') leadLogMark(q.enquiryId, 'customer', newCustomer.id); // lead tracking (08g-enquiries.js)
   setQuoteStatus(q, 'converted', 'Converted to a customer in ' + round);
   q.convertedToCustomerId = newCustomer.id;
+  q.photos = []; // they belong to the customer now
   saveData(); closeSheet(); render();
   toast('Customer created from quote');
 }

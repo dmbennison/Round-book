@@ -7,7 +7,7 @@ const STORE_KEY = 'roundBookData_v1';
 // bump by 0.001 for every change. formatVersion always renders it to exactly three decimals.
 // Earlier releases were numbered 3.xx (the last was 3.38), so versionRank() maps those onto the same scale
 // (3.38 -> 1.338) and the two kinds can still be compared when a device that has not updated yet syncs.
-const APP_VERSION = 1.382;
+const APP_VERSION = 1.383;
 function formatVersion(v){ return Number(v).toFixed(3); }
 function versionRank(v){ v = Number(v) || 0; return v >= 2 ? 1.3 + (v - 3) / 10 : v; }
 function versionNewerThanMine(v){ return versionRank(v) - versionRank(APP_VERSION) > 0.0004; }
@@ -654,6 +654,7 @@ async function migrateLegacyPhotosToIndexedDB(targetData){
   const collect = (list) => (list||[]).forEach(p => { if(p && p.dataUrl) toMigrate.push(p); });
   (targetData.customers||[]).forEach(c => collect(c.photos));
   (targetData.oneOffJobs||[]).forEach(j => collect(j.photos));
+  (targetData.quotes||[]).forEach(q => collect(q.photos));
   if(!toMigrate.length) return 0;
   try{ await openPhotoDb(); }catch(e){ return toMigrate.length; } // IndexedDB itself unavailable — nothing to do
   let failed = 0;
@@ -702,6 +703,7 @@ async function cleanupOrphanedPhotos(){
     const referenced = new Set();
     (data.customers||[]).forEach(c => (c.photos||[]).forEach(p=>referenced.add(p.id)));
     (data.oneOffJobs||[]).forEach(j => (j.photos||[]).forEach(p=>referenced.add(p.id)));
+    (data.quotes||[]).forEach(q => (q.photos||[]).forEach(p=>referenced.add(p.id)));
     // Photos that arrived in a sync file but aren't in a merged customer yet (the data
     // file may follow later) are protected for two weeks.
     let pending = {};

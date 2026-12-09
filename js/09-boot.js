@@ -942,6 +942,74 @@ async function runSelfTests(){
     eq('encryption: uncompressed files (photos) round-trip too', [plainEnv.z, await syncDecrypt(plainEnv, key)], [0, payload]);
   });
 
+  await agroup('enquiry photos: opening and keeping them', async () => {
+    // Encrypts the way the website form does (independent of the app's own functions), so this checks the two agree.
+    const keys = await enqGenerateKeys();
+    const cfg = { publicKey: keys.publicKey, privateKey: keys.privateKey };
+    const enc = new TextEncoder(), pubRaw = enqUnb64(cfg.publicKey);
+    const pub = await crypto.subtle.importKey('raw', pubRaw, { name:'ECDH', namedCurve:'P-256' }, false, []);
+    const eph = await crypto.subtle.generateKey({ name:'ECDH', namedCurve:'P-256' }, true, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name:'ECDH', public: pub }, eph.privateKey, 256);
+    const epkRaw = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey));
+    const keyFor = async (labelText) => {
+      const label = enc.encode(labelText), all = new Uint8Array(bits.byteLength + epkRaw.length + pubRaw.length + label.length);
+      all.set(new Uint8Array(bits), 0); all.set(epkRaw, bits.byteLength); all.set(pubRaw, bits.byteLength + epkRaw.length); all.set(label, bits.byteLength + epkRaw.length + pubRaw.length);
+      return crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', all), { name:'AES-GCM' }, false, ['encrypt']);
+    };
+    const pkey = await keyFor('round-book-enquiry-photo-v1');
+    const sealPhoto = async (bytes, index) => {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name:'AES-GCM', iv, additionalData: enc.encode('round-book-enquiry-photo-v1:' + index) }, pkey, bytes);
+      return { iv: enqB64(iv), ct: enqB64(ct) };
+    };
+    const jpeg = (n, fill) => { const b = new Uint8Array(n).fill(fill); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; return b; };
+    const epk = enqB64(epkRaw), original = jpeg(5000, 9);
+    const rec = await sealPhoto(original, 2);
+    const blob = await enqDecryptPhoto(rec, epk, 2, cfg);
+    const got = new Uint8Array(await blob.arrayBuffer());
+    yes('a photo sealed like the website does opens in the app, byte for byte', blob.type === 'image/jpeg' && got.length === 5000 && got.every((v, i) => v === original[i]));
+    let e1 = false; try{ await enqDecryptPhoto(rec, epk, 1, cfg); }catch(e){ e1 = true; }
+    yes('the same photo is refused in a different place in the list (cannot be swapped)', e1);
+    let e2 = false; const bad = { iv: rec.iv, ct: rec.ct.slice(0, 200) + (rec.ct[200] === 'A' ? 'B' : 'A') + rec.ct.slice(201) };
+    try{ await enqDecryptPhoto(bad, epk, 2, cfg); }catch(e){ e2 = true; }
+    yes('an altered photo is refused', e2);
+    let e3 = false; try{ await enqDecryptPhoto(await sealPhoto(new Uint8Array(500).fill(7), 0), epk, 0, cfg); }catch(e){ e3 = true; }
+    yes('something that is not a JPEG is refused', e3);
+    // the text's own key is a different key from the photo key
+    let e4 = false;
+    try{
+      const tkey = await keyFor('round-book-enquiry-v1'), iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name:'AES-GCM', iv, additionalData: enc.encode('round-book-enquiry-photo-v1:0') }, tkey, jpeg(500, 1));
+      await enqDecryptPhoto({ iv: enqB64(iv), ct: enqB64(ct) }, epk, 0, cfg);
+    }catch(e){ e4 = true; }
+    yes('a photo sealed with the enquiry text key is refused (separate keys)', e4);
+    eq('inbox details: count is limited to 4 and needs a real key', [enqMeta({ np: 9, epk }).np, enqMeta({ np: 2, epk: 'x' }).np, enqMeta({ np: 2, epk: '' }).epk, enqMeta({ np: -3, epk }).np], [4, 0, '', 0]);
+    eq('visitor text can never set the photo count', enqClean({ np: 4, epk, name: 'A' }, 'i1', 1).np, undefined);
+
+    // keeping them: copied into the photo store, listed on the target, and the inbox item is not cleared by this
+    const origSave = saveData; saveData = async () => true;
+    const savedIds = [];
+    const prevItems = enq.items, prevPhotos = enq.photos;
+    try{
+      enq.items = [{ id: 'tst1', np: 2, epk, name: 'T', services: [] }];
+      enq.photos = { tst1: { blobs: [blob, blob], urls: [] } };
+      const target = {};
+      const n = await enquiryTakePhotos('tst1', target);
+      target.photos.forEach(p => savedIds.push(p.id));
+      yes('two photos kept on the target, each with an id and date', n === 2 && target.photos.length === 2 && target.photos.every(p => p.id && p.date === todayISO()) && target.photos[0].id !== target.photos[1].id);
+      const back = await idbGetPhoto(target.photos[0].id);
+      yes('they are really in the photo store', !!back && back.size === 5000);
+      enq.photos = { tst1: { blobs: [blob], urls: [] } };
+      let threw = false; try{ await enquiryTakePhotos('tst1', {}); }catch(e){ threw = true; }
+      yes('if not all the photos were loaded, nothing is kept and the enquiry stays', threw);
+      enq.items = [{ id: 'tst2', np: 0, name: 'T', services: [] }]; enq.photos = {};
+      eq('an enquiry without photos keeps nothing', await enquiryTakePhotos('tst2', {}), 0);
+    } finally {
+      saveData = origSave; enq.items = prevItems; enq.photos = prevPhotos;
+      for(const id of savedIds){ try{ await idbDeletePhoto(id); uncachePhoto(id); }catch(e){} }
+    }
+  });
+
   group('Today: total value of the day', () => {
     const today = todayISO();
     const rows = [

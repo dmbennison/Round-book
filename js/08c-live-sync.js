@@ -654,6 +654,7 @@ async function livePullPhotos(live, key){
   const refs = new Set();
   (data.customers||[]).forEach(c => (c.photos||[]).forEach(p => refs.add(p.id)));
   (data.oneOffJobs||[]).forEach(j => (j.photos||[]).forEach(p => refs.add(p.id)));
+  (data.quotes||[]).forEach(q => (q.photos||[]).forEach(p => refs.add(p.id)));
   const missing = [...refs].filter(id => !photoUrlCache.has(id));
   livePhotoInfo.down = missing.length; livePhotoInfo.other = 0;
   if(!missing.length) return out;

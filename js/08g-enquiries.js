@@ -42,7 +42,8 @@ const ENQ_POLL_MS = 5 * 60 * 1000;
 const ENQ_SERVICES = ['Window cleaning', 'Gutter cleaning', 'Fascia & soffit cleaning'];
 const ENQ_AREAS = ['South Tyneside', 'South Shields', 'Jarrow', 'Hebburn', 'Cleadon', 'Boldon', 'Washington', 'Newcastle', 'Sunderland', 'Seaham', 'Murton', 'East Durham'];
 const ENQ_SOURCES = ['Phone call', 'Text message', 'Word of mouth', 'Facebook', 'Leaflet', 'Knocked on door'];
-const enq = { items: [], at: 0, busy: false, error: '', unreadable: 0, deleting: [] };
+const enq = { items: [], at: 0, busy: false, error: '', unreadable: 0, deleting: [], photos: {} };
+const ENQ_PHOTO_LABEL = 'round-book-enquiry-photo-v1';
 
 function enqCfg(){
   const c = data && data.settings && data.settings.enquiryInbox;
@@ -54,8 +55,8 @@ function enqCount(){ return enqCfg() ? enq.items.length : 0; }
 function enqB64(bytes){ let s = ''; new Uint8Array(bytes).forEach(b => { s += String.fromCharCode(b); }); return btoa(s); }
 function enqUnb64(str){ const s = atob(str); const out = new Uint8Array(s.length); for(let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
 function enqHex(n){ const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); }
-async function enqAesKey(bits, epkRaw, pubRaw, usage){
-  const label = new TextEncoder().encode(ENQ_LABEL);
+async function enqAesKey(bits, epkRaw, pubRaw, usage, labelText){
+  const label = new TextEncoder().encode(labelText || ENQ_LABEL);
   const all = new Uint8Array(bits.byteLength + epkRaw.length + pubRaw.length + label.length);
   all.set(new Uint8Array(bits), 0); all.set(epkRaw, bits.byteLength); all.set(pubRaw, bits.byteLength + epkRaw.length); all.set(label, bits.byteLength + epkRaw.length + pubRaw.length);
   const raw = await crypto.subtle.digest('SHA-256', all);
@@ -88,6 +89,24 @@ async function enqDecrypt(envl, cfg){
   const key = await enqAesKey(bits, epkRaw, enqUnb64(cfg.publicKey), ['decrypt']);
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: enqUnb64(envl.iv), additionalData: new TextEncoder().encode(ENQ_LABEL) }, key, enqUnb64(envl.ct));
   return JSON.parse(new TextDecoder().decode(plain));
+}
+// A photo that came with an enquiry. It was encrypted in the visitor's browser with a key of its own (the same exchange as the text, a
+// different label) and tied to its place in the list, so it can't be swapped for another. Only a real JPEG is accepted.
+async function enqDecryptPhoto(rec, epkB64, index, cfg){
+  const priv = await crypto.subtle.importKey('jwk', cfg.privateKey, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const epkRaw = enqUnb64(epkB64);
+  const pub = await crypto.subtle.importKey('raw', epkRaw, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, priv, 256);
+  const key = await enqAesKey(bits, epkRaw, enqUnb64(cfg.publicKey), ['decrypt'], ENQ_PHOTO_LABEL);
+  const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: enqUnb64(rec.iv), additionalData: new TextEncoder().encode(ENQ_PHOTO_LABEL + ':' + index) }, key, enqUnb64(rec.ct)));
+  if(plain.length < 100 || plain[0] !== 0xff || plain[1] !== 0xd8 || plain[2] !== 0xff) throw new Error('not a photo');
+  return new Blob([plain], { type: 'image/jpeg' });
+}
+// How many photos an enquiry has and the key needed to open them: from the inbox itself, never from what the visitor typed.
+function enqMeta(x){
+  const n = Math.round(Number(x && x.np) || 0);
+  const epk = x && typeof x.epk === 'string' && /^[A-Za-z0-9+\/=_-]{80,100}$/.test(x.epk) ? x.epk : '';
+  return { np: epk ? Math.min(4, Math.max(0, n)) : 0, epk };
 }
 // What was in the form, as text of a safe length and the right kinds of thing. Anyone can send an enquiry, so nothing is trusted.
 function enqClean(o, id, at){
@@ -165,7 +184,7 @@ function enqFoundLine(e){
 /* ---------- the inbox ---------- */
 function enqLoadCache(){
   try{ enq.hadCache = localStorage.getItem(ENQ_CACHE_KEY) !== null; }catch(e){}
-  try{ const a = JSON.parse(localStorage.getItem(ENQ_CACHE_KEY) || '[]'); if(Array.isArray(a)) enq.items = a.map(x => enqClean(x, String(x.id || ''), x.at)).filter(x => x.id); }catch(e){}
+  try{ const a = JSON.parse(localStorage.getItem(ENQ_CACHE_KEY) || '[]'); if(Array.isArray(a)) enq.items = a.map(x => Object.assign(enqClean(x, String(x.id || ''), x.at), enqMeta(x))).filter(x => x.id); }catch(e){}
   try{ const d = JSON.parse(localStorage.getItem(ENQ_DELETING_KEY) || '[]'); if(Array.isArray(d)) enq.deleting = d.filter(x => typeof x === 'string'); }catch(e){}
 }
 function enqSaveCache(){
@@ -213,7 +232,7 @@ async function enquiriesRefresh(opts){
       const out = []; let unreadable = 0;
       for(const it of res.json.items){
         if(!it || !it.id || enq.deleting.includes(it.id)) continue;
-        try{ out.push(enqClean(await enqDecrypt(it.env, cfg), it.id, it.at)); }catch(e){ unreadable++; }
+        try{ out.push(Object.assign(enqClean(await enqDecrypt(it.env, cfg), it.id, it.at), enqMeta({ np: it.np, epk: it.env && it.env.epk }))); }catch(e){ unreadable++; }
       }
       out.sort((a, b) => (b.sent || b.at) - (a.sent || a.at));
       const before = new Set(enq.items.map(x => x.id));
@@ -231,6 +250,7 @@ async function enquiriesRefresh(opts){
 }
 // Dealt with: gone from the list at once, and deleted from the inbox (retried later if offline).
 async function enquiryHandled(id){
+  enqForgetPhotos(id);
   enq.items = enq.items.filter(x => x.id !== id);
   if(!enq.deleting.includes(id)) enq.deleting.push(id);
   enqSaveCache();
@@ -495,6 +515,7 @@ function enquiryCardHtml(e){
           ${what ? `<div style="font-size:0.8125rem; margin-top:4px; font-weight:700;">${what}</div>` : ''}
           ${e.source ? `<div style="font-size:0.75rem; margin-top:2px; color:var(--ink-muted);">Via ${escapeHtml(e.source)}</div>` : ''}
           ${enqFoundLine(e) ? `<div style="font-size:0.75rem; margin-top:2px; color:var(--ink-muted);">${escapeHtml(enqFoundLine(e))}</div>` : ''}
+          ${e.np ? `<div style="font-size:0.75rem; margin-top:4px; font-weight:700; color:var(--blue-deep);">📷 ${e.np} photo${e.np === 1 ? '' : 's'}</div>` : ''}
           ${e.message ? `<div style="font-size:0.8125rem; margin-top:4px; color:var(--ink-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(e.message)}</div>` : ''}
           <div style="font-size:0.75rem; color:var(--ink-muted); margin-top:4px;">${escapeHtml(enqTime(e.sent || e.at))}</div>
         </div>
@@ -536,28 +557,132 @@ function openEnquiry(id){
     ${e.source ? `<label>How they got in touch</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(e.source)}</div>` : ''}
     ${enqFoundLine(e) ? `<label>Where they came from</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(enqFoundLine(e).replace('Found you via ', ''))}</div>` : ''}
     ${e.message ? `<label>Message</label><div style="margin:0 2px 14px; white-space:pre-wrap; line-height:1.5;">${escapeHtml(e.message)}</div>` : ''}
+    ${e.np ? `<label>Photos (${e.np})</label><div id="enqPhotos" style="display:flex; flex-wrap:wrap; gap:8px; margin:0 2px 14px;"><span style="color:var(--ink-muted); font-size:0.8125rem;">Getting the photos…</span></div>` : ''}
     <div class="form-actions" style="display:flex; flex-direction:column; gap:8px;">
       <button class="btn-primary" onclick="enquiryToCustomer('${escapeAttr(e.id)}')">Add as customer</button>
       <button class="btn-primary" style="background:var(--blue-dim); color:var(--blue-deep);" onclick="enquiryToQuote('${escapeAttr(e.id)}')">Make a quote</button>
     </div>
     <button class="btn-danger-text" onclick="enquiryRemove('${escapeAttr(e.id)}')">Remove enquiry</button>
   `);
+  if(e.np) enqShowPhotos(e.id);
 }
-function enquiryToCustomer(id){
+async function enquiryToCustomer(id){
   const e = enq.items.find(x => x.id === id);
   if(!e) return;
-  openCustomerForm(null, { name: e.name, phone: e.phone, email: e.email, notes: (e.source ? 'Enquiry via ' + e.source : 'Website enquiry') + ': ' + enqNotes(e).replace(/\n/g, ' — '), enquiryId: e.id, foundVia: leadChannelKey(e) });
+  if(!(await enqNeedPhotos(id))) return;
+  openCustomerForm(null, { photoCount: e.np || 0, name: e.name, phone: e.phone, email: e.email, notes: (e.source ? 'Enquiry via ' + e.source : 'Website enquiry') + ': ' + enqNotes(e).replace(/\n/g, ' — '), enquiryId: e.id, foundVia: leadChannelKey(e) });
 }
-function enquiryToQuote(id){
+async function enquiryToQuote(id){
   const e = enq.items.find(x => x.id === id);
   if(!e) return;
-  openQuoteForm(null, { name: e.name, phone: e.phone, email: e.email, notes: enqNotes(e), enquiryId: e.id, foundVia: leadChannelKey(e) }, () => setTab('enquiries'));
+  if(!(await enqNeedPhotos(id))) return;
+  openQuoteForm(null, { photoCount: e.np || 0, name: e.name, phone: e.phone, email: e.email, notes: enqNotes(e), enquiryId: e.id, foundVia: leadChannelKey(e) }, () => setTab('enquiries'));
 }
 function enquiryRemove(id){
   appConfirm('Remove this enquiry? It is deleted from the inbox, so it disappears on all your devices. This can’t be undone.', {
     title: 'Remove enquiry', confirmLabel: 'Remove', danger: true,
     onConfirm: () => { closeSheet(); leadLogMark(id, 'removed'); enquiryHandled(id); saveData(); toast('Enquiry removed'); }
   });
+}
+
+/* ---------- photos that came with an enquiry ----------
+   The visitor can add up to 4 photos. They stay in the inbox (encrypted) until the enquiry is dealt with: opening the enquiry fetches and
+   opens them here, and "Add as customer" / "Make a quote" copy them onto the customer or the quote before the inbox is cleared. */
+function enqForgetPhotos(id){
+  const ph = enq.photos[id];
+  if(ph && ph.urls) ph.urls.forEach(u => { try{ URL.revokeObjectURL(u); }catch(e){} });
+  delete enq.photos[id];
+}
+// The decoded photos of one enquiry, fetched once and kept in memory while the app is open (never written anywhere else).
+function enqEnsurePhotos(id){
+  const e = enq.items.find(x => x.id === id);
+  if(!e || !e.np) return Promise.resolve([]);
+  const have = enq.photos[id];
+  if(have && have.blobs && have.blobs.length === e.np) return Promise.resolve(have.blobs);
+  if(have && have.pending) return have.pending;
+  const cfg = enqCfg();
+  if(!cfg) return Promise.reject(new Error('not set up'));
+  const pending = (async () => {
+    const blobs = [];
+    for(let n = 0; n < e.np; n++){
+      const r = await enqApi(cfg, 'GET', '/photo/' + encodeURIComponent(id) + '/' + n);
+      if(!r.ok || !r.json || typeof r.json.iv !== 'string' || typeof r.json.ct !== 'string') throw new Error('photo ' + n);
+      blobs.push(await enqDecryptPhoto(r.json, e.epk, n, cfg));
+    }
+    enq.photos[id] = { blobs, urls: blobs.map(b => URL.createObjectURL(b)) };
+    return blobs;
+  })();
+  enq.photos[id] = { pending };
+  pending.catch(() => { if(enq.photos[id] && enq.photos[id].pending === pending) delete enq.photos[id]; });
+  return pending;
+}
+async function enqNeedPhotos(id){
+  const e = enq.items.find(x => x.id === id);
+  if(!e || !e.np) return true;
+  try{ await enqEnsurePhotos(id); return true; }
+  catch(err){ toast('Couldn’t get the photos just now — check your connection and try again'); return false; }
+}
+async function enqShowPhotos(id){
+  try{
+    await enqEnsurePhotos(id);
+    const box = document.getElementById('enqPhotos'); if(!box) return; // the sheet has been closed or changed
+    const ph = enq.photos[id]; if(!ph || !ph.urls) return;
+    box.innerHTML = ph.urls.map((u, i) => `<img src="${escapeAttr(u)}" alt="Photo ${i + 1}" onclick="openEnqPhoto('${escapeAttr(id)}', ${i})" style="width:92px; height:92px; object-fit:cover; border-radius:12px; border:1px solid var(--line); cursor:pointer;">`).join('');
+  }catch(err){
+    const box = document.getElementById('enqPhotos'); if(!box) return;
+    box.innerHTML = `<span style="color:var(--amber); font-size:0.8125rem; font-weight:700;">Couldn’t get the photos just now.</span> <button type="button" style="background:none; border:none; color:var(--accent); font-weight:700; padding:4px;" onclick="document.getElementById('enqPhotos').textContent='Getting the photos…'; enqShowPhotos('${escapeAttr(id)}')">Try again</button>`;
+  }
+}
+function openEnqPhoto(id, i){
+  const ph = enq.photos[id];
+  if(ph && ph.urls) openPhotoLightbox(ph.urls, i, () => openEnquiry(id));
+}
+// Copies the photos of an enquiry onto a customer, quote or job, into the photo store. Resolves when they are safely saved, and rejects if they
+// could not be, so the caller keeps the enquiry in the inbox instead of clearing it.
+async function enquiryTakePhotos(id, target){
+  const ph = enq.photos[id];
+  const blobs = ph && ph.blobs ? ph.blobs.slice() : [];
+  const e = enq.items.find(x => x.id === id);
+  if(e && e.np && blobs.length !== e.np) throw new Error('photos not loaded');
+  if(!blobs.length || !target) return 0;
+  target.photos = target.photos || [];
+  const date = todayISO(), added = [];
+  for(const b of blobs){
+    const pid = uid();
+    if(photoStorageAvailable){ await idbSavePhoto(pid, b); cachePhotoBlob(pid, b); added.push({ id: pid, date }); }
+    else added.push({ id: pid, dataUrl: await blobToDataURL(b), date });
+  }
+  target.photos.push(...added);
+  await saveData();
+  return added.length;
+}
+// A plain full-size viewer for a short list of pictures (an enquiry's photos, a quote's photos). Closing it goes back where it came from.
+const lightbox = { urls: [], i: 0, back: null };
+function openPhotoLightbox(urls, index, back){
+  lightbox.urls = (urls || []).filter(Boolean); lightbox.back = back || null;
+  lightbox.i = Math.max(0, Math.min(Number(index) || 0, lightbox.urls.length - 1));
+  renderPhotoLightbox();
+}
+function renderPhotoLightbox(){
+  const n = lightbox.urls.length; if(!n) return;
+  const nav = 'flex:1; padding:12px 8px; border-radius:12px; border:none; background:var(--blue-dim); color:var(--blue-deep); font-weight:800; font-size:0.875rem;';
+  openSheet(`
+    <div class="sheet-head">
+      <h2 style="flex:1; min-width:0;">Photo ${lightbox.i + 1} of ${n}</h2>
+      <button class="sheet-close" onclick="closePhotoLightbox()" aria-label="Close">✕</button>
+    </div>
+    <img src="${escapeAttr(lightbox.urls[lightbox.i])}" alt="" style="width:100%; max-height:68vh; object-fit:contain; border-radius:12px; background:var(--line); display:block;">
+    ${n > 1 ? `<div style="display:flex; gap:8px; margin-top:12px;"><button type="button" style="${nav}" onclick="stepPhotoLightbox(-1)">◀ Previous</button><button type="button" style="${nav}" onclick="stepPhotoLightbox(1)">Next ▶</button></div>` : ''}
+  `);
+}
+function stepPhotoLightbox(d){
+  const n = lightbox.urls.length; if(!n) return;
+  lightbox.i = (lightbox.i + d + n) % n;
+  renderPhotoLightbox();
+}
+function closePhotoLightbox(){
+  const b = lightbox.back; lightbox.back = null;
+  if(b) b(); else closeSheet();
 }
 
 /* ---------- the website offer banner ---------- */

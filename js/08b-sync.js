@@ -315,6 +315,7 @@ function syncPhotoRefs(){
   const out = [];
   (data.customers||[]).forEach(c => (c.photos||[]).forEach(p => { if(p && p.id) out.push(p); }));
   (data.oneOffJobs||[]).forEach(j => (j.photos||[]).forEach(p => { if(p && p.id) out.push(p); }));
+  (data.quotes||[]).forEach(q => (q.photos||[]).forEach(p => { if(p && p.id) out.push(p); }));
   return out;
 }
 // Photos referenced by a customer/job whose picture is actually on this device.
