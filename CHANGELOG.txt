@@ -4,6 +4,22 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.383
+  - Photos with a website quote request. The website's enquiry form now lets a visitor add up to 4 photos. They are shrunk and
+    encrypted on the visitor's phone, like the rest of the enquiry, so the website's host and Cloudflare cannot see them. In the
+    app, an enquiry with photos shows "📷 3 photos" on its card. Open it to see them (tap one for full size, with Previous/Next).
+    "Add as customer" saves them with the new customer; "Make a quote" saves them with the quote, which shows them under its price
+    (and a 📷 count on its card). When a quote becomes a customer or a job the photos go with it. If the photos cannot be fetched
+    (no signal) you are told and nothing is lost: the enquiry stays in the inbox until they can be
+  - Quote photos are included wherever photos are looked after: syncing between devices, backups, and the startup tidy-up of
+    unused photos, so they are not lost
+  - Worker (worker.js): enquiries can carry up to 4 encrypted photos (each about 350 KB at most), kept with the enquiry and deleted
+    with it (or after 45 days, like the enquiry). New address GET /v1/inbox/{inbox}/photo/{enquiry}/{n} (token needed) so the
+    app can fetch one at a time; the inbox list only says how many each enquiry has. Needs redeploying; nothing changes in the
+    Cloudflare settings. Deploy the worker BEFORE the website so the form's photos are accepted
+  - User guide (Website enquiries) explains the photos. Self-tests added for opening and saving enquiry photos (including that a
+    swapped, altered or non-picture file is refused)
+
 Version 1.382
   - The big card on Today now shows the total value of today's work, next to Cleaned and Paid. Total is what you have already
     cleaned (what was actually charged) plus the price of everyone still to do, and today's one-off jobs. It is always the whole day,
