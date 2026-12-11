@@ -4,6 +4,14 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.384
+  - New Prices view in every round, next to All / Due / Owed. It lists every customer in the round (paused ones too, shown faded)
+    with just their address, price and last price review date; a date of 12+ months since the last price increase is amber with 📈.
+    Tap a customer to change their date. "Set for whole round" gives everyone in the round the same date: it asks you to confirm and
+    says how many customers it will change, because each customer's own date is replaced. It is the same date as "Last price
+    review" on a customer's own screen, so the price review reminders and report follow it
+  - User guide (Rounds) explains it. Self-tests added for setting the date (including customers with no price history)
+
 Version 1.383
   - Photos with a website quote request. The website's enquiry form now lets a visitor add up to 4 photos. They are shrunk and
     encrypted on the visitor's phone, like the rest of the enquiry, so the website's host and Cloudflare cannot see them. In the
