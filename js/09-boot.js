@@ -1010,6 +1010,31 @@ async function runSelfTests(){
     }
   });
 
+  group('Rounds: Prices view and price review date', () => {
+    const none = { id:'p1', price:20, priceHistory:[] };
+    yes('no history: a review date is created at their current price and reads back', setLastPriceReviewDate(none, '2026-03-01') && getLastPriceIncreaseDate(none) === '2026-03-01' && none.priceHistory.length === 1 && none.priceHistory[0].price === 20);
+    const one = { id:'p2', price:15, priceHistory:[{ date:'2024-01-01', price:15 }] };
+    yes('one entry: its date is changed, nothing added', setLastPriceReviewDate(one, '2026-06-01') && getLastPriceIncreaseDate(one) === '2026-06-01' && one.priceHistory.length === 1 && one.priceHistory[0].price === 15);
+    const rises = { id:'p3', price:14, priceHistory:[{ date:'2023-01-01', price:10 }, { date:'2025-06-01', price:12 }] };
+    yes('a customer with rises: the last rise date moves, the earlier entry stays', setLastPriceReviewDate(rises, '2025-09-01') && getLastPriceIncreaseDate(rises) === '2025-09-01' && rises.priceHistory[0].date === '2023-01-01');
+    const odd = { id:'p4', price:10, priceHistory:[{ date:'2025-10-01', price:12 }, { date:'2025-04-10', price:14 }, { date:'2026-05-05', price:10 }] }; // price came down after a rise
+    const oddBefore = JSON.stringify(odd.priceHistory);
+    yes('a history that would not honour the date (price went down) is refused and left exactly as it was', setLastPriceReviewDate(odd, '2026-12-01') === false && JSON.stringify(odd.priceHistory) === oddBefore);
+    const nothing = { id:'p5', price:9 };
+    yes('a customer with no history field at all works', setLastPriceReviewDate(nothing, '2026-01-01') && getLastPriceIncreaseDate(nothing) === '2026-01-01');
+
+    const cust = (o) => Object.assign({ id:'x', address:'1 Test Rd', price:20, frequencyWeeks:4, cleanHistory:[], paymentHistory:[], priceHistory:[] }, o);
+    const a = cust({ id:'a1', address:'<img src=x onerror=alert(1)> 5 High St', price:12.5, priceHistory:[{ date:'2026-02-01', price:12.5 }] });
+    const b = cust({ id:'b1', address:'7 Low Rd', price:30 });
+    const c = cust({ id:'c1', address:'9 Old Lane', price:18, paused:true, priceHistory:[{ date:'2024-01-01', price:18 }] });
+    const html = roundPricesHtml('R', [a, b, c], [a, b, c], false);
+    yes('Prices view: address, price and date shown, 3 rows each tappable', (html.match(/openRoundPriceDate\(/g) || []).length === 3 && html.includes('£12.50') && html.includes('01/02/26') && html.includes('7 Low Rd'));
+    yes('Prices view: a customer with no date says Not set', html.includes('Not set'));
+    yes('Prices view: an address with script text stays plain text', html.indexOf('<img src=x') === -1 && html.includes('&lt;img src=x'));
+    yes('Prices view: paused customer marked, not counted in the total (£42.50, 2 customers)', html.includes('Paused') && html.includes('2 customers') && html.includes('£42.50'));
+    yes('Prices view: whole-round button is there', html.includes('Set for whole round'));
+    yes('Prices view: an empty round shows the usual empty message, no rows', roundPricesHtml('R', [], [], false).includes('No matches') && !roundPricesHtml('R', [], [], false).includes('openRoundPriceDate('));
+  });
   group('Today: total value of the day', () => {
     const today = todayISO();
     const rows = [

@@ -706,6 +706,7 @@ function roundFilterBarsHtml(daysUsed, spansMultipleDays){
     <button class="seg-btn seg-btn-sm ${roundFilterMode==='all'?'active':''}" onclick="setRoundFilterMode('all')">All</button>
     <button class="seg-btn seg-btn-sm ${roundFilterMode==='due'?'active':''}" onclick="setRoundFilterMode('due')">Due</button>
     <button class="seg-btn seg-btn-sm ${roundFilterMode==='owed'?'active':''}" onclick="setRoundFilterMode('owed')">Owed</button>
+    ${reorderMode ? '' : `<button class="seg-btn seg-btn-sm ${roundFilterMode==='prices'?'active':''}" onclick="setRoundFilterMode('prices')">Prices</button>`}
   </div>`;
   if(roundFilterMode === 'owed'){
     html += `<div class="seg-row">
@@ -717,6 +718,115 @@ function roundFilterBarsHtml(daysUsed, spansMultipleDays){
   }
   return html;
 }
+/* ---------- the Prices view of a round ----------
+   Next to All / Due / Owed in a round: every customer in it, just their address, price and last price review date. Tap one to change
+   their date; "Set for whole round" changes it for everyone in the round at once. The date is the same "last price review" date as on
+   the customer's own screen (setLastPriceReviewDate), and amber means 12+ months since the last price increase. */
+function roundPricesHtml(rn, list, allInRound, byDay){
+  if(!allInRound.length) return emptyState('customers');
+  const head = `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin:2px 2px 10px;">
+    <div style="font-size:0.75rem; color:var(--ink-muted); line-height:1.4;">Tap a customer to change their price review date.</div>
+    <button class="btn-open" style="width:auto; padding:8px 12px; font-size:0.75rem; font-weight:800; flex-shrink:0; background:var(--blue-dim); color:var(--blue-deep);" onclick="openRoundPriceDateAll()">Set for whole round</button>
+  </div>`;
+  if(!list.length) return head + emptyState('filter');
+  const cols = `<div style="display:flex; justify-content:space-between; gap:10px; margin:0 6px 6px; font-size:0.6875rem; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:var(--ink-muted);"><span>Address</span><span style="text-align:right;">Price · last review</span></div>`;
+  let lastDay = null;
+  const rows = list.map(c => {
+    const last = getLastPriceIncreaseDate(c);
+    const old = needsPriceReview(c);
+    let divider = '';
+    if(byDay && (c.visitDay||1) !== lastDay){ lastDay = c.visitDay||1; divider = `<div class="day-divider">Day ${lastDay}</div>`; }
+    return divider + `<div class="cust-card" role="button" tabindex="0" onclick="openRoundPriceDate('${c.id}')" style="display:flex; align-items:center; gap:10px; padding:12px 14px; margin-bottom:8px; cursor:pointer;${c.paused ? ' opacity:0.65;' : ''}">
+      <div style="flex:1; min-width:0;">
+        <div class="cust-addr" style="font-size:0.9375rem; font-weight:800;">${escapeHtml(c.address || c.name || 'No address')}</div>
+        ${c.paused ? `<div style="font-size:0.6875rem; font-weight:700; color:var(--ink-muted); margin-top:2px;">Paused</div>` : ''}
+      </div>
+      <div style="text-align:right; flex-shrink:0;">
+        <div style="font-weight:800; font-size:0.9375rem;">${money(c.price || 0)}</div>
+        <div style="font-size:0.75rem; font-weight:700; margin-top:2px; color:${old ? 'var(--amber)' : 'var(--ink-muted)'};">${last ? (old ? '📈 ' : '') + fmtDate(last) : 'Not set'}</div>
+      </div>
+    </div>`;
+  }).join('');
+  const active = list.filter(c => !c.paused);
+  const total = active.reduce((sum,c) => sum + Number(c.price||0), 0);
+  return head + cols + rows + listTotalHtml(`${active.length} customer${active.length === 1 ? '' : 's'} · ${money(total)}`);
+}
+function openRoundPriceDate(id){
+  const c = data.customers.find(x=>x.id===id);
+  if(!c) return;
+  const last = getLastPriceIncreaseDate(c);
+  openSheet(`
+    <div class="sheet-head">
+      <h2 style="flex:1; min-width:0;">Price review date</h2>
+      <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
+    </div>
+    <div style="margin:0 2px 14px;">
+      <div style="font-weight:800;">${escapeHtml(c.address || c.name || 'Customer')}</div>
+      <div style="color:var(--ink-muted); font-size:0.8125rem; margin-top:2px;">${money(c.price || 0)} · ${last ? 'last reviewed ' + fmtDate(last) : 'no review date yet'}</div>
+    </div>
+    <label style="margin-top:0;">Last price review</label>
+    <input type="date" id="rpd_date" value="${last || todayISO()}" max="${todayISO()}">
+    <div class="form-actions">
+      <button class="btn-primary" onclick="saveRoundPriceDate('${c.id}')">Save</button>
+    </div>
+  `);
+}
+function saveRoundPriceDate(id){
+  const c = data.customers.find(x=>x.id===id);
+  if(!c) return;
+  const d = (document.getElementById('rpd_date') || {}).value;
+  if(!d){ toast('Please choose a date'); return; }
+  if(!setLastPriceReviewDate(c, d)){ toast(`Not changed: their price history shows a later price change (${fmtDate(getLastPriceIncreaseDate(c))})`); return; }
+  saveData(); closeSheet(); render();
+  toast(`Price review date set to ${fmtDate(d)}`);
+}
+// "Whole round" is everyone in the round, whichever day or filter is showing. (The round is the one open: currentRound.)
+function openRoundPriceDateAll(){
+  const rn = currentRound;
+  const list = data.customers.filter(c=>(c.round||'Unassigned')===rn);
+  if(!rn || !list.length) return;
+  const paused = list.filter(c=>c.paused).length;
+  openSheet(`
+    <div class="sheet-head">
+      <h2 style="flex:1; min-width:0;">Whole round</h2>
+      <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
+    </div>
+    <p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 14px; line-height:1.5;">Sets the last price review date for all <b>${list.length}</b> customer${list.length === 1 ? '' : 's'} in <b>${escapeHtml(rn)}</b>${paused ? ` (including ${paused} paused)` : ''}. Each customer’s own date is replaced.</p>
+    <label style="margin-top:0;">Last price review</label>
+    <input type="date" id="rpda_date" value="${todayISO()}" max="${todayISO()}">
+    <div class="form-actions">
+      <button class="btn-primary" onclick="confirmRoundPriceDateAll()">Set for ${list.length} customer${list.length === 1 ? '' : 's'}</button>
+    </div>
+  `);
+}
+function confirmRoundPriceDateAll(){
+  const rn = currentRound;
+  const d = (document.getElementById('rpda_date') || {}).value;
+  if(!d){ toast('Please choose a date'); return; }
+  const n = data.customers.filter(c=>(c.round||'Unassigned')===rn).length;
+  appConfirm(`Set the price review date to ${fmtDate(d)} for all ${n} customer${n === 1 ? '' : 's'} in ${rn}? Their own dates will be replaced.`, {
+    title: 'Whole round', confirmLabel: 'Set date', danger: false,
+    onConfirm: () => {
+      const list = data.customers.filter(c=>(c.round||'Unassigned')===rn);
+      const left = list.filter(c => !setLastPriceReviewDate(c, d));
+      saveData(); render();
+      const done = list.length - left.length;
+      if(!left.length){ closeSheet(); toast(`Price review date set to ${fmtDate(d)} for ${list.length} customer${list.length === 1 ? '' : 's'}`); return; }
+      // Rare: a customer whose price history has a later price change keeps it, so say who, rather than leave it unmentioned.
+      openSheet(`
+        <div class="sheet-head">
+          <h2 style="flex:1; min-width:0;">Whole round</h2>
+          <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
+        </div>
+        <p style="margin:0 2px 12px; line-height:1.5;">Price review date set to <b>${fmtDate(d)}</b> for <b>${done}</b> of ${list.length}.</p>
+        <p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 8px; line-height:1.5;">These ${left.length} were left as they were, because their price history shows a later price change:</p>
+        <ul class="hist-list">${left.map(c => `<li>${escapeHtml(c.address || c.name || 'Customer')} <span style="color:var(--ink-muted); font-weight:500;">— ${fmtDate(getLastPriceIncreaseDate(c))}</span></li>`).join('')}</ul>
+        <div class="form-actions"><button class="btn-primary" onclick="closeSheet()">OK</button></div>
+      `);
+    }
+  });
+}
+
 function cycleVisitDay(id){
   const c = data.customers.find(x=>x.id===id);
   if(!c) return;
@@ -817,7 +927,7 @@ function pageScrollToEl(el, pinned, gap){
   (sc || window).scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
 }
 function setRoundsView(v){ roundsViewMode = v; render(); }
-function toggleReorder(){ reorderMode = !reorderMode; render(); }
+function toggleReorder(){ reorderMode = !reorderMode; if(reorderMode && roundFilterMode === 'prices') roundFilterMode = 'all'; render(); }
 function moveInRound(id, direction){
   const rn = currentRound;
   const shown = roundReorderList(rn); // exactly what the Reorder screen is showing
@@ -1978,6 +2088,11 @@ function renderRoundDetail(main, rn){
   }
 
   shellHtml += roundFilterBarsHtml(daysUsed, spansMultipleDays);
+
+  if(roundFilterMode === 'prices'){
+    main.innerHTML = shellHtml + roundPricesHtml(rn, scope, allInRound, spansMultipleDays && roundDayFilter === 'all');
+    return;
+  }
 
   let baseList = scope;
   if(roundFilterMode === 'owed'){

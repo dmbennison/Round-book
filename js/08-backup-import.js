@@ -278,7 +278,7 @@ const FOCUSED_HELP = {
   rounds: {
     title: 'Rounds',
     body: () => [
-      helpP('The switch at the top – <b>Rounds / Due / Text first / Owed</b> – changes the list. Tap a round to see its customers.'),
+      helpP('The switch at the top – <b>Rounds / Due / Text first / Owed</b> – changes the list. Tap a round to see its customers. Inside a round, <b>All / Due / Owed / Prices</b> filters its list.'),
       helpP('<b>Swipe a customer’s card</b>:'),
       helpList([
         '<b>Halfway right</b> – cleaned. A “Windows cleaned today” text opens ready to send (you can turn this off in Settings).',
@@ -288,6 +288,7 @@ const FOCUSED_HELP = {
       ]),
       helpList([
         '<b>Tap</b> a card for a quick info box (tap <b>Open full details</b> in it for the whole record). The green button calls the customer and the blue button gives directions. At the top of the box, the <b>camera</b> button takes a photo straight into that customer and opens it ready to annotate or send.',
+        '<b>Prices</b> (inside a round, next to <b>Owed</b>) – every customer in the round with just their address, price and last price review date. An amber date with 📈 means 12+ months since their last price increase. Tap a customer to change their date, or tap <b>Set for whole round</b> to give everyone in the round the same date (you are asked to confirm, and each customer’s own date is replaced).',
         '<b>Owed</b> – tap <b>✉️ Chase</b> on a card to send a reminder text, or <b>Remind all</b>. <b>Text first</b> – tap a customer’s badge to text them, or <b>Text all</b>.',
         'After a spreadsheet import, tapping a customer in the <b>Needs review (imported)</b> round opens their <b>Edit customer</b> screen straight away, so you can check and fix them one after another. Until they are moved into a real round they are <b>left out of every total, average and statistic</b> (round values, Avg / customer, property-type averages, reports, Today and the dashboard), so unchecked data can’t skew your figures. A round’s <b>⋯</b> menu (top right of the round) has <b>Delete round…</b> (it deletes the round and all its customers, after a safety copy, with <b>Undo</b> on the red bar), <b>Show map</b>, <b>Start round</b> (directions to every stop), <b>Print</b>, <b>Defer</b> and <b>Apply price uplift</b>. <b>Reorder</b> sets your visiting order.',
         'The <b>pencil</b> next to a round’s name adds a note to the round.'

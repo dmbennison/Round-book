@@ -759,16 +759,27 @@ function openSetPriceReviewDate(id){
     </div>
   `);
 }
-function saveSetPriceReviewDate(id){
-  const c = data.customers.find(x=>x.id===id);
-  if(!c) return;
-  const newDate = document.getElementById('pr_date').value;
-  if(!newDate){ toast('Please choose a date'); return; }
+// Sets one customer's last price review date (see the note above openSetPriceReviewDate). Used by that editor and by the Prices
+// view of a round, which can do it for one customer or for the whole round. Returns true when the date now reads back as asked.
+// When a customer's price history has a later price change that would still win (for example a price that went down after the
+// date chosen), nothing is changed and it returns false, rather than altering their history without effect.
+function setLastPriceReviewDate(c, newDate){
+  const before = JSON.stringify(c.priceHistory || []);
   c.priceHistory = c.priceHistory || [];
   const current = getLastPriceIncreaseDate(c);
   const entry = current ? c.priceHistory.find(p=>p.date===current) : null;
   if(entry) entry.date = newDate;
   else c.priceHistory.push({date: newDate, price: Number(c.price||0)});
+  if(getLastPriceIncreaseDate(c) === newDate) return true;
+  c.priceHistory = JSON.parse(before);
+  return false;
+}
+function saveSetPriceReviewDate(id){
+  const c = data.customers.find(x=>x.id===id);
+  if(!c) return;
+  const newDate = document.getElementById('pr_date').value;
+  if(!newDate){ toast('Please choose a date'); return; }
+  if(!setLastPriceReviewDate(c, newDate)){ toast(`Not changed: their price history shows a later price change (${fmtDate(getLastPriceIncreaseDate(c))})`); return; }
   saveData();
   openCustomerHistoryList(id, 'price');
   render();
