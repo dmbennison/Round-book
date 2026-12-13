@@ -278,7 +278,7 @@ const FOCUSED_HELP = {
   rounds: {
     title: 'Rounds',
     body: () => [
-      helpP('The switch at the top – <b>Rounds / Due / Text first / Owed</b> – changes the list. Tap a round to see its customers. Inside a round, <b>All / Due / Owed / Prices</b> filters its list.'),
+      helpP('The switch at the top – <b>Rounds / Due / Text first / Owed</b> – changes the list. Tap a round to see its customers. Inside a round, <b>All / Due / Owed / Prices</b> filters its list. <b>Due</b> (on this screen and inside a round) lists who is due now and, below, who is <b>coming up in the next 7 days</b>, soonest first, each with the day they are due.'),
       helpP('<b>Swipe a customer’s card</b>:'),
       helpList([
         '<b>Halfway right</b> – cleaned. A “Windows cleaned today” text opens ready to send (you can turn this off in Settings).',

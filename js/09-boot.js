@@ -1010,6 +1010,30 @@ async function runSelfTests(){
     }
   });
 
+  group('Rounds: coming up in the next 7 days', () => {
+    const today = todayISO();
+    const cust = (id, dueIn, o) => Object.assign({ id, address: id + ' Test Rd', round: 'Zz Test Round', price: 20, frequencyWeeks: 4, paymentHistory: [], priceHistory: [],
+      cleanHistory: [{ date: addDaysISO(today, dueIn - 28), amount: 20 }] }, o || {});
+    eq('due in 1 day (tomorrow) counts', dueSoonISO(cust('a', 1)), addDaysISO(today, 1));
+    eq('due in 7 days counts (the last day)', dueSoonISO(cust('b', 7)), addDaysISO(today, 7));
+    eq('due in 8 days does not', dueSoonISO(cust('c', 8)), null);
+    eq('due today is "due", not coming up', dueSoonISO(cust('d', 0)), null);
+    eq('overdue is "due", not coming up', dueSoonISO(cust('e', -3)), null);
+    eq('paused never counts', dueSoonISO(cust('f', 3, { paused: true })), null);
+    eq('deferred to a date inside the week counts from that date', dueSoonISO(cust('g', -2, { deferUntil: addDaysISO(today, 2) })), addDaysISO(today, 2));
+    eq('deferred beyond the week does not', dueSoonISO(cust('h', -2, { deferUntil: addDaysISO(today, 12) })), null);
+    eq('a first clean booked in the Schedule counts', dueSoonISO({ id: 'i', round: 'Zz Test Round', price: 10, frequencyWeeks: 4, cleanHistory: [], paymentHistory: [], dueOverride: { date: addDaysISO(today, 4), base: '' } }), addDaysISO(today, 4));
+    eq('never cleaned with nothing booked is already due, so not coming up', dueSoonISO({ id: 'j', round: 'Zz Test Round', price: 10, frequencyWeeks: 4, cleanHistory: [], paymentHistory: [] }), null);
+    eq('a date set by hand in the Schedule is honoured', dueSoonISO(cust('k', 20, { dueOverride: { date: addDaysISO(today, 5), base: addDaysISO(today, 20 - 28) } })), addDaysISO(today, 5));
+    eq('a weekly customer cleaned today is next due in 7 days: coming up', dueSoonISO(cust('l', 0, { frequencyWeeks: 1, cleanHistory: [{ date: today, amount: 20 }] })), addDaysISO(today, 7));
+    const list = dueSoonList([cust('m', 5), cust('n', 2), cust('o', 9), cust('p', 2, { paused: true }), cust('q', 1)]);
+    eq('the list is soonest first and leaves out paused and too-far-off', list.map(x => x.c.id), ['q', 'n', 'm']);
+    eq('labels: tomorrow, otherwise weekday and date', [dueSoonLabel(addDaysISO(today, 1)), /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/.test(dueSoonLabel(addDaysISO(today, 3)))], ['tomorrow', true]);
+    const html = dueSoonSectionHtml(list, false);
+    yes('section: heading, a card per customer each with its due day, count and value', html.includes('Coming up') && (html.match(/class="badge scheduled">Due /g) || []).length === 3 && html.includes('3 coming up') && html.includes('£60'));
+    eq('section: nothing coming up shows nothing', dueSoonSectionHtml([], false), '');
+    yes('section: grouped by round names when asked', dueSoonSectionHtml(list, true).includes('Zz Test Round'));
+  });
   group('Rounds: Prices view and price review date', () => {
     const none = { id:'p1', price:20, priceHistory:[] };
     yes('no history: a review date is created at their current price and reads back', setLastPriceReviewDate(none, '2026-03-01') && getLastPriceIncreaseDate(none) === '2026-03-01' && none.priceHistory.length === 1 && none.priceHistory[0].price === 20);

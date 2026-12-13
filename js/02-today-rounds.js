@@ -646,6 +646,53 @@ function roundDuePredicate(c){
   const cleanedToday = s.lastClean === todayISO();
   return !c.paused && (dueNow || cleanedToday);
 }
+/* ---------- coming up: due in the next 7 days ----------
+   The Due views show who is due now, and below that who will be due in the next 7 days (tomorrow up to a week ahead), so the week can
+   be planned. "Due date" is the same one the rest of the app uses (nextDueISO: a date set in the Schedule, else the calculated one);
+   a customer deferred to a later date counts from that date; a first clean booked in the Schedule counts too. Paused customers never
+   do, and neither does anyone already due, who is in the list above. */
+const DUE_SOON_DAYS = 7;
+function dueSoonISO(c){
+  if(!c || c.paused) return null;
+  const s = custStatus(c);
+  if(s.cleanBadge && s.cleanBadge.type === 'due') return null;
+  let d = nextDueISO(c);
+  if(c.deferUntil && c.deferUntil > todayISO() && (!d || c.deferUntil > d)) d = c.deferUntil;
+  if(!d) return null;
+  const ahead = daysBetween(todayISO(), d);
+  return (ahead >= 1 && ahead <= DUE_SOON_DAYS) ? d : null;
+}
+// Soonest first; the route order breaks ties (sortByRoute keeps each round's own order).
+function dueSoonList(custs){
+  return sortByRoute(custs).map(c => ({ c, d: dueSoonISO(c) })).filter(x => x.d)
+    .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+}
+// "Tomorrow" or "Wed 16 Dec".
+function dueSoonLabel(iso){
+  if(daysBetween(todayISO(), iso) === 1) return 'tomorrow';
+  return isoToDate(iso).toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' });
+}
+// The heading, cards and total for a list from dueSoonList. byRound: group under each round's name (the main Due view).
+function dueSoonSectionHtml(list, byRound){
+  if(!list.length) return '';
+  let html = `<div class="section-label" style="margin:22px 2px 2px;">Coming up · next ${DUE_SOON_DAYS} days</div>
+    <div style="font-size:0.75rem; color:var(--ink-muted); margin:0 2px 6px;">Not due yet.${byRound ? ' By round, soonest first.' : ' Soonest first.'}</div>`;
+  const card = x => custCardHtml(x.c, 'due', { soon: x.d });
+  if(byRound){
+    const names = [];
+    list.forEach(x => { const rn = x.c.round || 'Unassigned'; if(names.indexOf(rn) === -1) names.push(rn); });
+    names.sort((a, b) => a.localeCompare(b)).forEach(rn => {
+      const items = list.filter(x => (x.c.round || 'Unassigned') === rn);
+      html += `<div class="round-group-header" style="display:flex; align-items:center; margin:14px 2px 8px;">
+        <div class="section-label" style="margin:0; cursor:pointer;" onclick="goToRoundDue('${escapeAttr(rn)}')">${escapeHtml(rn)} <span style="font-weight:600; color:var(--ink-muted); text-transform:none; letter-spacing:0;">(${items.length})</span></div>
+      </div>` + items.map(card).join('');
+    });
+  } else {
+    html += list.map(card).join('');
+  }
+  const total = list.reduce((sum, x) => sum + Number(x.c.price || 0), 0);
+  return html + listTotalHtml(`${list.length} coming up · ${money(total)}`);
+}
 // In route order, grouped by day. (The Owed view displays its own oldest-first sort within each day.)
 function roundScopeList(rn){
   let list = sortByRoute(data.customers.filter(c=>(c.round||'Unassigned')===rn));
@@ -1829,8 +1876,11 @@ function renderRoundsList(main){
       </div>`;
       html += dueCusts.map(c=>custCardHtml(c,'due')).join('');
     });
+    const soonAll = dueSoonList(data.customers.filter(c => (c.round||'Unassigned') !== IMPORT_HOLDING_ROUND));
     if(!anyDue){
-      html += `<div class="empty">
+      html += soonAll.length
+        ? `<div style="margin:18px 2px 0; font-weight:800;">Nobody's due today.</div>`
+        : `<div class="empty">
         <svg viewBox="0 0 24 24" fill="none" stroke="#66798A" stroke-width="1.6"><path d="M20 6L9 17l-5-5"/></svg>
         <b>Nobody's due</b>
         <p>Everyone's cleaned on schedule.</p>
@@ -1838,6 +1888,7 @@ function renderRoundsList(main){
     } else {
       html += listTotalHtml(`${dueGrandCount} due · ${money(dueGrandValue)}`);
     }
+    html += dueSoonSectionHtml(soonAll, true);
   } else if(roundsViewMode === 'text'){
     const { byRound, all, unsent } = textBeforeDueList();
     if(!all.length){
@@ -2103,8 +2154,15 @@ function renderRoundDetail(main, rn){
   const custs = baseList;
   // Due and Owed filters show slimmed-down cards (see custCardHtml).
   const cardMode = (roundFilterMode === 'due' || roundFilterMode === 'owed') ? roundFilterMode : undefined;
+  // The Due filter also lists who is due in the next 7 days (the same Day filter applies; anyone already in the list above is left out).
+  let soonHtml = '';
+  if(roundFilterMode === 'due' && rn !== IMPORT_HOLDING_ROUND){
+    const shown = new Set(custs.map(c=>c.id));
+    const pool = allInRound.filter(c => !shown.has(c.id) && (!spansMultipleDays || roundDayFilter === 'all' || (c.visitDay||1) === roundDayFilter));
+    soonHtml = dueSoonSectionHtml(dueSoonList(pool), false);
+  }
   if(!custs.length){
-    main.innerHTML = shellHtml + emptyState((roundFilterMode!=='all' || roundDayFilter!=='all') ? 'filter' : 'customers');
+    main.innerHTML = shellHtml + (soonHtml ? `<div style="margin:18px 2px 0; font-weight:800;">Nobody's due today.</div>` + soonHtml : emptyState((roundFilterMode!=='all' || roundDayFilter!=='all') ? 'filter' : 'customers'));
     return;
   }
   if(spansMultipleDays && roundDayFilter === 'all'){
@@ -2132,6 +2190,7 @@ function renderRoundDetail(main, rn){
     const remaining = custs.filter(c=>!c.paused && custStatus(c).lastClean !== todayISO());
     const remainingTotal = remaining.reduce((sum,c)=>sum+Number(c.price||0),0);
     shellHtml += listTotalHtml(rn === IMPORT_HOLDING_ROUND ? `${remaining.length} remaining` : `${remaining.length} remaining · ${money(remainingTotal)}`);
+    shellHtml += soonHtml;
   } else {
     const activeCusts = custs.filter(c=>!c.paused);
     const listTotal = activeCusts.reduce((sum,c)=>sum+Number(c.price||0),0);
@@ -2217,6 +2276,7 @@ function custCardHtml(c, mode, opts){
       </div>
       <div class="cust-meta">
         ${showClean ? (s.cleanBadge ? `<span class="badge ${s.cleanBadge.type}"${c.paused&&c.pauseDate?` title="Paused since ${fmtDate(c.pauseDate)}"`:''}>${s.cleanBadge.text}</span>` : '') : ''}
+        ${(showClean && opts && opts.soon && !s.cleanBadge) ? `<span class="badge scheduled">Due ${dueSoonLabel(opts.soon)}</span>` : ''}
         ${(showPay || showBal) ? (s.owed ? `<span class="badge owed">Owes ${money(s.balance)}${daysSinceLastPayment(c) ? ` · ${daysSinceLastPayment(c)}d` : ''}</span>` : s.credit ? `<span class="badge ok">Credit ${money(Math.abs(s.balance))}</span>` : showPay ? `<span class="badge ok">Paid up</span>` : '') : ''}
         ${(showPay && s.owed && (c.paymentReminderCount||0) >= 2) ? `<span class="badge escalate" title="${c.paymentReminderCount} payment reminders sent, still unpaid">⚠ Chase</span>` : ''}
         ${(showPay && s.owed && c.paymentReminderSent) ? `<span class="badge paused">🔔 ${fmtDate(c.paymentReminderSentDate).split(' ').slice(0,2).join(' ')}</span>` : ''}
