@@ -4,6 +4,14 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.385
+  - The Due views now also show who is due in the next 7 days. On Rounds > Due, and on the Due filter inside a round, the people due
+    now come first as before, then a "Coming up · next 7 days" list (soonest first, each with the day they are due, e.g. "Due
+    Wed 16 Dec" or "Due tomorrow") with its own count and value. The list uses each customer's real due date, so a date set in the
+    Schedule, a deferral to a later date and a booked first clean all count; paused customers and anyone already due do not. The
+    counts and totals for who is due now, Remind all, and the map and route for the round are unchanged: they still only use who is due now
+  - User guide (Rounds) mentions it. Self-tests added for the coming-up rule
+
 Version 1.384
   - New Prices view in every round, next to All / Due / Owed. It lists every customer in the round (paused ones too, shown faded)
     with just their address, price and last price review date; a date of 12+ months since the last price increase is amber with 📈.
