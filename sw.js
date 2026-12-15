@@ -1,4 +1,4 @@
-const CACHE_NAME = 'round-book-v1.385';
+const CACHE_NAME = 'round-book-v1.386';
 
 // The app itself. These are all-or-nothing: a new version only takes over once EVERY one of
 // these has downloaded fresh. If any fails (a dropped connection, a half-finished deploy) the
@@ -30,7 +30,6 @@ const EXTRA = [
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
-  './watermark.png',
   './logo-mark.png',
   './apple-touch-icon.png'
 ];
