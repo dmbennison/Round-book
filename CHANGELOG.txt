@@ -4,6 +4,14 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.387
+  - Price rises (Marketing) and the Price review due report now show how often each customer is cleaned (4-weekly, 8-weekly,
+    12-weekly...; 8 weeks or longer is in bold on the Price rises list)
+  - For a house cleaned every 8 weeks or less often, the suggested price is now 25% above the average per house for their round and
+    property type (a fronts-only house counts as half), rounded up to the next pound, whenever that is higher than the usual 10%/15%
+    rise. It is never lower than the usual suggestion. The row says "25% above average" instead of "10% rule", and the report's note
+    explains it. Who is listed is unchanged. Self-tests added
+
 Version 1.386
   - Removed the faint Round Book logo (the watermark) from the background of every page. The little logo at the top left of the
     header is unchanged. The file watermark.png is no longer used by the app, so it can be deleted from the repository
