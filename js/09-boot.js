@@ -1010,6 +1010,25 @@ async function runSelfTests(){
     }
   });
 
+  group('Price rises: 4/8/12-weekly and the 25% above average suggestion', () => {
+    const a = priceReviewSuggestion(20, 20, 20, 12, 1);
+    yes('12-weekly at the average (£20, average £20): suggested £25 (25% above average), not the usual £22', a.suggested === 25 && a.longGap === true && a.rise === 5);
+    const b = priceReviewSuggestion(20, 20, 20, 8, 1);
+    yes('8-weekly follows the same rule', b.suggested === 25 && b.longGap);
+    const c = priceReviewSuggestion(20, 20, 20, 4, 1);
+    yes('4-weekly is unchanged: £22 (10% rule)', c.suggested === 22 && !c.longGap && c.rate === 0.10);
+    yes('6-weekly is unchanged (the rule starts at 8 weeks)', priceReviewSuggestion(20, 20, 20, 6, 1).suggested === 22);
+    const d = priceReviewSuggestion(40, 40, 20, 12, 1);
+    yes('already well above: the usual 10% (£44) is kept, never lowered to £25', d.suggested === 44 && !d.longGap);
+    const e = priceReviewSuggestion(10, 20, 20, 8, 0.5);
+    yes('fronts only counts as half a house: 20 × 0.5 × 1.25 = 12.5, rounded up to £13', e.suggested === 13 && e.longGap);
+    yes('no average known: the usual rule', priceReviewSuggestion(20, 20, null, 12, 1).suggested === 22);
+    yes('no weeks given (older callers): the usual rule', priceReviewSuggestion(20, 20, 20).suggested === 22);
+    yes('a low-priced 12-weekly (£15, average £20): 25% above = £25 beats 15%', priceReviewSuggestion(15, 15, 20, 12, 1).suggested === 25);
+    yes('no price: still no suggestion', priceReviewSuggestion(0, 0, 20, 12, 1).suggested === null);
+    eq('labels', [priceReviewFreqLabel({ frequencyWeeks: 8 }), priceReviewFreqLabel({ frequencyWeeks: 12 }), priceReviewFreqLabel({}), priceReviewFreqLabel({ frequencyWeeks: '4' })], ['8-weekly', '12-weekly', '4-weekly', '4-weekly']);
+    eq('rule labels', [priceReviewRuleLabel(a), priceReviewRuleLabel(c), priceReviewRuleLabel(priceReviewSuggestion(10, 10, 20, 4, 1))], ['25% above average', '10% rule', '15% rule']);
+  });
   group('Rounds: coming up in the next 7 days', () => {
     const today = todayISO();
     const cust = (id, dueIn, o) => Object.assign({ id, address: id + ' Test Rd', round: 'Zz Test Round', price: 20, frequencyWeeks: 4, paymentHistory: [], priceHistory: [],

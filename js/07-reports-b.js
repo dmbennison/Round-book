@@ -521,13 +521,25 @@ const PRICE_REVIEW_RAISE_LOWER = 0.15;
 const PRICE_REVIEW_RAISE_ABOUT = 0.10;
 function roundUpToPound(pounds){ return Math.ceil(Math.round(Number(pounds) * 100) / 100 - 1e-9); } // works in pence first so 20 × 1.15 is 23, not 24
 // price: what the customer pays now; ownPerHouse and benchmark are £ per house (a fronts-only customer counts as half a house).
-function priceReviewSuggestion(price, ownPerHouse, benchmark){
+// A house cleaned every 8 weeks or less often is dirtier and takes longer, so it is suggested at 25% above the average per house (never
+// less than the normal rise above, so nobody is ever suggested a price below what they would get from the normal rule).
+const PRICE_REVIEW_LONG_GAP_WEEKS = 8;
+const PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE = 0.25;
+function priceReviewWeeks(c){ return Number(c && c.frequencyWeeks) || 4; }
+function priceReviewFreqLabel(c){ return priceReviewWeeks(c) + '-weekly'; }
+function priceReviewRuleLabel(sug){ return sug.longGap ? Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100) + '% above average' : Math.round(sug.rate * 100) + '% rule'; }
+// weeks and weight (1, or 0.5 for fronts only) are optional; without them the long-gap rule is not applied.
+function priceReviewSuggestion(price, ownPerHouse, benchmark, weeks, weight){
   price = Number(price) || 0;
   const lower = benchmark != null && benchmark > 0 && ownPerHouse < benchmark * PRICE_REVIEW_ABOUT;
   const rate = lower ? PRICE_REVIEW_RAISE_LOWER : PRICE_REVIEW_RAISE_ABOUT;
-  if(price <= 0) return { lower, rate, suggested: null, rise: 0 };
-  const suggested = roundUpToPound(price * (1 + rate));
-  return { lower, rate, suggested, rise: suggested - price };
+  if(price <= 0) return { lower, rate, suggested: null, rise: 0, longGap: false };
+  let suggested = roundUpToPound(price * (1 + rate)), longGap = false;
+  if(Number(weeks) >= PRICE_REVIEW_LONG_GAP_WEEKS && benchmark != null && benchmark > 0){
+    const target = roundUpToPound(benchmark * (Number(weight) || 1) * (1 + PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE));
+    if(target > suggested){ suggested = target; longGap = true; }
+  }
+  return { lower, rate, suggested, rise: suggested - price, longGap };
 }
 
 // Who is due a price review, with each one's suggested price. Customers whose rise is already scheduled are left out.
@@ -546,8 +558,8 @@ function priceReviewCandidates(){
     const ownPerHouse = Number(c.price||0) / houseWeight(c);
     const low = bench != null && bench > 0 && ownPerHouse < bench * 0.85;
     if(!due && !low) return;
-    const sug = priceReviewSuggestion(c.price, ownPerHouse, bench);
-    listed.push({ c, due, low, info, bench, ownPerHouse, sug, roundName: c.round || 'Unassigned' });
+    const sug = priceReviewSuggestion(c.price, ownPerHouse, bench, priceReviewWeeks(c), houseWeight(c));
+    listed.push({ c, weeks: priceReviewWeeks(c), due, low, info, bench, ownPerHouse, sug, roundName: c.round || 'Unassigned' });
   });
   return listed;
 }
@@ -585,10 +597,10 @@ function printPriceReview(){
         avgCell = `${money(x.bench)}${x.info.scope === 'all' ? ' †' : ''}${sub(pct === 0 ? 'Level' : (pct < 0 ? `${Math.abs(pct)}% below` : `${pct}% above`))}`;
       }
       const sugCell = sug.suggested == null ? '–'
-        : `<b>${money(sug.suggested)}</b>${sub(`+${money(sug.rise)} · ${Math.round(sug.rate * 100)}%`)}`;
+        : `<b>${money(sug.suggested)}</b>${sub(`+${money(sug.rise)} · ${sug.longGap ? Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100) + '% above avg' : Math.round(sug.rate * 100) + '%'}`)}`;
       return `<tr>
         <td>${escapeHtml(c.address||'')}${c.name?`<br><span style="color:#66798A">${escapeHtml(c.name)}</span>`:''}${c.accountNumber?`<br><span style="color:#66798A">Acct #${escapeHtml(c.accountNumber)}</span>`:''}${sub(escapeHtml(reasons.join(' · ')))}</td>
-        <td>${escapeHtml(c.propertyType || 'Not recorded')}</td>
+        <td>${escapeHtml(c.propertyType || 'Not recorded')}${sub(priceReviewFreqLabel(c))}</td>
         <td style="text-align:right;">${money(c.price)}${c.frontsOnly ? sub(`Fronts only · ${money(x.ownPerHouse)} per house`) : ''}</td>
         <td style="text-align:right;">${avgCell}</td>
         <td style="text-align:right;">${sugCell}</td>
@@ -600,7 +612,7 @@ function printPriceReview(){
       <table class="rpt-table"><thead><tr><th>Customer</th><th>Property</th><th style="text-align:right;">Now</th><th style="text-align:right;">Average per house<br>(this round, this type)</th><th style="text-align:right;">Suggested</th></tr></thead><tbody>${rows}</tbody></table>`;
   });
   body += `<div class="rpt-total" style="border-top:2px solid #10344C; padding-top:10px; margin-top:14px; font-size:15px;">All rounds: ${money(grandNow)} per clean now → ${money(grandNew)} suggested (+${money(grandNew - grandNow)})</div>
-    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">Suggested prices: priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half).${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
+    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">Suggested prices: priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half). Houses cleaned every ${PRICE_REVIEW_LONG_GAP_WEEKS} weeks or less often are suggested at ${Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100)}% above the average (if that is higher than the rule above).${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
   runPrint('Price Review Due, by Round', body, false, false, null);
 }
 
@@ -728,7 +740,7 @@ function openPriceRises(){
     const c = x.c, why = [x.due ? '12+ months' : '', x.low ? 'below average' : ''].filter(Boolean).join(' · ');
     return `<label style="${rowStyle} cursor:pointer;">
       <input type="checkbox" ${prState.sel[c.id] ? 'checked' : ''} onchange="prToggle('${c.id}', this.checked)" style="width:1.2rem; height:1.2rem; flex:none;">
-      <span style="flex:1; min-width:0; font-size:0.8125rem;"><b>${escapeHtml(c.address || c.name || 'Customer')}</b>${c.name && c.address ? ' · ' + escapeHtml(c.name) : ''}<br><span style="color:var(--ink-muted); font-size:0.75rem;">Now ${money(c.price)} · ${escapeHtml(why)} · ${Math.round(x.sug.rate * 100)}% rule</span></span>
+      <span style="flex:1; min-width:0; font-size:0.8125rem;"><b>${escapeHtml(c.address || c.name || 'Customer')}</b>${c.name && c.address ? ' · ' + escapeHtml(c.name) : ''}<br><span style="color:var(--ink-muted); font-size:0.75rem;">Now ${money(c.price)} · ${x.weeks >= PRICE_REVIEW_LONG_GAP_WEEKS ? '<b>' + escapeHtml(priceReviewFreqLabel(c)) + '</b>' : escapeHtml(priceReviewFreqLabel(c))} · ${escapeHtml(why)} · ${escapeHtml(priceReviewRuleLabel(x.sug))}</span></span>
       <input type="number" value="${prState.price[c.id]}" min="0" step="0.5" oninput="prSetPrice('${c.id}', this.value)" onclick="event.stopPropagation()" aria-label="New price" style="width:4.6rem; flex:none; text-align:right; margin:0;">
     </label>`;
   }).join('')).join('');
