@@ -546,6 +546,7 @@ function priceReviewSuggestion(price, ownPerHouse, benchmark, weeks, weight){
 function priceReviewCandidates(){
   const listed = [];
   statCustomers().forEach(c=>{
+    if(c.paused) return; // a paused customer is never in the price review, however long since their last increase
     if(c.pendingPrice) return; // already scheduled (see Price rises)
     const lastIncrease = getLastPriceIncreaseDate(c);
     let due = null;
@@ -553,7 +554,7 @@ function priceReviewCandidates(){
       const target = nextDueISO(c) || todayISO();
       if(daysBetween(lastIncrease, target) >= 365) due = { lastIncrease, target };
     }
-    const info = c.paused ? null : priceReviewBenchmarkInfo(c);
+    const info = priceReviewBenchmarkInfo(c);
     const bench = info ? info.avg : null;
     const ownPerHouse = Number(c.price||0) / houseWeight(c);
     const low = bench != null && bench > 0 && ownPerHouse < bench * 0.85;

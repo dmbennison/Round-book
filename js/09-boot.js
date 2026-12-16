@@ -1010,6 +1010,20 @@ async function runSelfTests(){
     }
   });
 
+  group('Price review leaves out paused customers', () => {
+    const saved = data.customers, T = PROPERTY_TYPES[0];
+    const mk = (id, extra) => Object.assign({ id, round: 'PauseTest', propertyType: T, price: 20, name: '', address: id, frequencyWeeks: 4, paused: false,
+      cleanHistory: [{ date: addDaysISO(todayISO(), -10), amount: 20 }], paymentHistory: [], priceHistory: [{ date: '2023-01-01', price: 20 }] }, extra || {});
+    try{
+      data.customers = [mk('p1'), mk('p2', { paused: true }), mk('p3', { paused: true, price: 5 }), mk('p4')];
+      let ids = priceReviewCandidates().map(x => x.c.id).sort();
+      eq('only the customers who are not paused are listed (a long-overdue paused one is not)', ids, ['p1', 'p4']);
+      yes('the 📈 Review test agrees: false for a paused customer, true for an active one', needsPriceReview(data.customers[0]) && !needsPriceReview(data.customers[1]));
+      data.customers[1].paused = false;
+      ids = priceReviewCandidates().map(x => x.c.id).sort();
+      eq('un-pausing brings them back', ids, ['p1', 'p2', 'p4']);
+    } finally { data.customers = saved; }
+  });
   group('Price rises: 4/8/12-weekly and the 25% above average suggestion', () => {
     const a = priceReviewSuggestion(20, 20, 20, 12, 1);
     yes('12-weekly at the average (£20, average £20): suggested £25 (25% above average), not the usual £22', a.suggested === 25 && a.longGap === true && a.rise === 5);

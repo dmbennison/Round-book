@@ -2223,6 +2223,7 @@ function emptyState(kind){
 }
 
 function needsPriceReview(c){
+  if(c.paused) return false; // paused customers are left out of the price review (and its 📈 Review badge)
   const lastIncrease = getLastPriceIncreaseDate(c);
   if(!lastIncrease) return false;
   const target = nextDueISO(c) || todayISO();
