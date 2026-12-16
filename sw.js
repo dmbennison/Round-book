@@ -1,4 +1,4 @@
-const CACHE_NAME = 'round-book-v1.387';
+const CACHE_NAME = 'round-book-v1.388';
 
 // The app itself. These are all-or-nothing: a new version only takes over once EVERY one of
 // these has downloaded fresh. If any fails (a dropped connection, a half-finished deploy) the
