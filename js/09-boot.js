@@ -1010,6 +1010,41 @@ async function runSelfTests(){
     }
   });
 
+  group('Reorder: sort by last cleaned and by due (now and the next 7 days)', () => {
+    const today = todayISO();
+    const cl = (id, dueIn, extra) => Object.assign({ id, address: id, round: 'SortTest', visitDay: 1, frequencyWeeks: 4, price: 20, paused: false,
+      cleanHistory: [{ date: addDaysISO(today, dueIn - 28), amount: 20 }], paymentHistory: [], order: 0 }, extra || {});
+    const savedDay = roundDayFilter, savedMode = roundFilterMode;
+    try{
+      roundDayFilter = 'all'; roundFilterMode = 'all';
+      const list = [
+        cl('old', -5, { order: 1 }),                      // last cleaned 33 days ago: 5 days overdue
+        cl('recent', 20, { order: 2 }),                   // cleaned 8 days ago
+        cl('mid', 3, { order: 3 }),                       // cleaned 25 days ago: due in 3 days
+        cl('never', 0, { order: 4, cleanHistory: [] }),   // never cleaned
+        cl('later', 9, { order: 5 }),                     // due in 9 days: not in the Due sort
+        cl('p', -9, { order: 6, paused: true }),
+        cl('d2a', -2, { order: 7, visitDay: 2 }), cl('d2b', 4, { order: 8, visitDay: 2 })
+      ];
+      const saved = data.customers; data.customers = list;
+      try{
+        eq('last cleaned: longest ago first, never cleaned at the top, each day grouped', roundSortedList('SortTest', 'cleaned').map(c => c.id), ['never', 'p', 'old', 'mid', 'later', 'recent', 'd2a', 'd2b']);
+        eq('due: overdue first then the next 7 days; 9 days away and paused are left out; day 2 after day 1', roundSortedList('SortTest', 'due').map(c => c.id), ['never', 'old', 'mid', 'd2a', 'd2b']);
+        eq('due labels', ['old', 'mid', 'never'].map(id => reorderDueInfo(list.find(c => c.id === id)).label), ['Overdue 5 days', 'Due ' + dueSoonLabel(addDaysISO(today, 3)), 'Never cleaned']);
+        yes('due info: nothing for paused or too far off', reorderDueInfo(list.find(c => c.id === 'p')) === null && reorderDueInfo(list.find(c => c.id === 'later')) === null);
+        roundDayFilter = 2;
+        eq('the Day filter applies to the Due sort', roundSortedList('SortTest', 'due').map(c => c.id), ['d2a', 'd2b']);
+        eq('and to the Last cleaned sort', roundSortedList('SortTest', 'cleaned').map(c => c.id), ['d2a', 'd2b']);
+        roundDayFilter = 'all';
+        roundFilterMode = 'due';
+        yes('with the Due filter button on, the Due sort still includes the next 7 days (the button alone is due-now only)', roundSortedList('SortTest', 'due').some(c => c.id === 'mid') && !roundScopeList('SortTest').some(c => c.id === 'mid'));
+        // Saving a sorted order as the route puts only those customers in the new order, others stay put
+        roundFilterMode = 'all';
+        reorderRoundSubset('SortTest', roundSortedList('SortTest', 'due').filter(c => (c.visitDay || 1) === 1));
+        eq('use this order: the Due ones take the places they had, in the new order; everyone else keeps their place', sortByRoute(list.filter(c => (c.visitDay || 1) === 1)).map(c => c.id), ['never', 'recent', 'old', 'mid', 'later', 'p']);
+      } finally { data.customers = saved; }
+    } finally { roundDayFilter = savedDay; roundFilterMode = savedMode; }
+  });
   group('Price review leaves out paused customers', () => {
     const saved = data.customers, T = PROPERTY_TYPES[0];
     const mk = (id, extra) => Object.assign({ id, round: 'PauseTest', propertyType: T, price: 20, name: '', address: id, frequencyWeeks: 4, paused: false,

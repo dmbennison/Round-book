@@ -874,13 +874,65 @@ function confirmRoundPriceDateAll(){
   });
 }
 
-function cycleVisitDay(id){
+/* ---------- Reorder: Day menu and Sort ----------
+   In Reorder each customer has a Day menu (Day 1 to 5) for the day they are visited on. The Sort menu changes how the list is laid out,
+   without touching the saved route: My route order (the usual, and the only one you can drag), Last cleaned (longest ago first, someone
+   never cleaned at the top) or Due (everyone due now, soonest/most overdue first, then everyone due in the next 7 days). Each day stays
+   in its own group. A sorted list is for looking, planning and changing days; "Use this order for my route" saves it as the route
+   (reorderRoundSubset, so everyone not shown keeps their place). */
+function setVisitDay(id, day){
   const c = data.customers.find(x=>x.id===id);
   if(!c) return;
-  const cur = c.visitDay || 1;
-  c.visitDay = cur >= 5 ? 1 : cur + 1;
+  const d = Math.max(1, Math.min(5, parseInt(day, 10) || 1));
+  if((c.visitDay || 1) === d) return;
+  c.visitDay = d;
   saveData();
   render();
+}
+function setReorderSort(mode){ reorderSort = (mode === 'cleaned' || mode === 'due') ? mode : 'route'; render(); }
+// Why a customer is in the Due sort, and the date to sort on: overdue / due today (their due date), never cleaned (first), or due in the next 7 days.
+function reorderDueInfo(c){
+  if(!c || c.paused) return null;
+  const s = custStatus(c), today = todayISO();
+  if(s.cleanBadge && s.cleanBadge.type === 'due'){
+    const d = nextDueISO(c);
+    if(!d) return { iso: '0000-00-00', label: 'Never cleaned', late: true };
+    const late = daysBetween(d, today);
+    return { iso: d, label: late > 0 ? `Overdue ${late} day${late === 1 ? '' : 's'}` : 'Due today', late: late > 0 };
+  }
+  const soon = dueSoonISO(c);
+  return soon ? { iso: soon, label: 'Due ' + dueSoonLabel(soon), late: false } : null;
+}
+function reorderLastCleaned(c){ return custStatus(c).lastClean || null; }
+// The list the Reorder screen shows for a sort (mode 'cleaned' or 'due'). Each day is sorted on its own; ties keep route order.
+function roundSortedList(rn, mode){
+  let list;
+  if(mode === 'due'){
+    // Not just who is due now: the next 7 days too, so the Due filter button (due now only) is not applied here; the Day filter and Owed still are.
+    list = sortByRoute(data.customers.filter(c=>(c.round||'Unassigned')===rn));
+    if(roundDaysUsed(list).length > 1 && roundDayFilter !== 'all') list = list.filter(c=>(c.visitDay||1) === roundDayFilter);
+    if(roundFilterMode === 'owed') list = list.filter(c=>custStatus(c).owed && matchesOwedAgeFilter(c));
+    list = list.filter(c => reorderDueInfo(c));
+  } else {
+    list = roundScopeList(rn);
+  }
+  const key = c => mode === 'due' ? reorderDueInfo(c).iso : (reorderLastCleaned(c) || '0000-00-00');
+  return list.map((c,i)=>({c,i,k:key(c)})).sort((a,b)=>((a.c.visitDay||1)-(b.c.visitDay||1)) || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0) || (a.i-b.i)).map(x=>x.c);
+}
+function useSortedOrderForRoute(){
+  const rn = currentRound;
+  const list = reorderSort === 'route' ? [] : roundSortedList(rn, reorderSort);
+  if(!list.length) return;
+  appConfirm(`Use this order as the route for these ${list.length} customer${list.length === 1 ? '' : 's'}? Each day is ordered on its own and everyone not shown keeps their place.`, {
+    title: 'Use this order', confirmLabel: 'Use this order', danger: false,
+    onConfirm: () => {
+      reorderRoundSubset(rn, list);
+      saveData();
+      reorderSort = 'route';
+      render();
+      toast('Route order saved');
+    }
+  });
 }
 function setRoundDayFilter(day){ roundDayFilter = day; render(); }
 
@@ -974,14 +1026,14 @@ function pageScrollToEl(el, pinned, gap){
   (sc || window).scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
 }
 function setRoundsView(v){ roundsViewMode = v; render(); }
-function toggleReorder(){ reorderMode = !reorderMode; if(reorderMode && roundFilterMode === 'prices') roundFilterMode = 'all'; render(); }
+function toggleReorder(){ reorderMode = !reorderMode; reorderSort = 'route'; if(reorderMode && roundFilterMode === 'prices') roundFilterMode = 'all'; render(); }
 function moveInRound(id, direction){
   const rn = currentRound;
   const shown = roundReorderList(rn); // exactly what the Reorder screen is showing
   const idx = shown.findIndex(c=>c.id===id);
   const swapIdx = direction==='up' ? idx-1 : idx+1;
   if(idx<0 || swapIdx<0 || swapIdx>=shown.length) return;
-  if((shown[idx].visitDay||1) !== (shown[swapIdx].visitDay||1)){ toast('That’s the edge of the day — use the Day button to move someone to another day'); return; }
+  if((shown[idx].visitDay||1) !== (shown[swapIdx].visitDay||1)){ toast('That’s the edge of the day — use the Day menu to move someone to another day'); return; }
   const ordered = shown.slice();
   const tmp = ordered[idx]; ordered[idx] = ordered[swapIdx]; ordered[swapIdx] = tmp;
   reorderRoundSubset(rn, ordered);
@@ -2081,19 +2133,37 @@ function renderRoundDetail(main, rn){
   `;
 
   if(reorderMode){
+    const sorted = reorderSort !== 'route';
     shellHtml += `<p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 6px;">Drag the ⠿ handle to set the order you actually visit these customers in (or use the arrows). Use the filters below to reorder just the Due, Owed or a single day's customers.</p>`;
-    shellHtml += `<p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 14px;">If this round takes more than one day, tap the day badge to say which day each customer is visited on (up to 5).</p>`;
+    shellHtml += `<p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 14px;">If this round takes more than one day, use the Day menu on each customer to say which day they are visited on (up to 5).</p>`;
     shellHtml += `<button class="btn-open icon-plain" style="width:100%; margin-bottom:14px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:7px;" onclick="suggestRouteOrder('${escapeAttr(rn)}')">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H8"/></svg>
       Suggest a route order
     </button>`;
+    shellHtml += `<div style="display:flex; align-items:center; gap:10px; margin:0 2px 14px;">
+      <label for="reorderSortSel" style="margin:0; font-weight:800; font-size:0.8125rem; flex-shrink:0;">Sort</label>
+      <select id="reorderSortSel" onchange="setReorderSort(this.value)" style="flex:1; margin:0;">
+        <option value="route"${reorderSort==='route'?' selected':''}>My route order</option>
+        <option value="cleaned"${reorderSort==='cleaned'?' selected':''}>Last cleaned (longest ago first)</option>
+        <option value="due"${reorderSort==='due'?' selected':''}>Due (now and the next 7 days)</option>
+      </select>
+    </div>`;
     shellHtml += roundFilterBarsHtml(daysUsed, spansMultipleDays);
-    if(scope.length !== allInRound.length){
+    const rscope = sorted ? roundSortedList(rn, reorderSort) : roundReorderList(rn);
+    if(sorted){
+      shellHtml += `<p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 10px;">${reorderSort === 'due'
+        ? 'Showing everyone due now (most overdue first), then everyone due in the next 7 days.'
+        : 'Showing the longest since last cleaned first.'} Dragging is off while sorted. You can still change anyone's Day, or save this order as your route.</p>`;
+    } else if(scope.length !== allInRound.length){
       shellHtml += `<p style="color:var(--ink-muted); font-size:0.8125rem; margin:0 2px 12px;">Showing ${scope.length} of ${allInRound.length} customers${roundScopeLabel(rn) ? ` (${escapeHtml(roundScopeLabel(rn))})` : ''}. Reordering and route suggestions only affect these — everyone else keeps their place.</p>`;
     }
     if(!allInRound.length){ main.innerHTML = shellHtml + emptyState('customers'); return; }
-    if(!scope.length){ main.innerHTML = shellHtml + emptyState('filter'); return; }
-    const rscope = roundReorderList(rn);
+    if(sorted && !rscope.length){
+      main.innerHTML = shellHtml + (reorderSort === 'due' ? `<div style="margin:18px 2px 0; font-weight:800;">Nobody is due now or in the next 7 days.</div>` : emptyState('filter'));
+      return;
+    }
+    if(!sorted && !scope.length){ main.innerHTML = shellHtml + emptyState('filter'); return; }
+    if(sorted) shellHtml += `<button class="btn-primary" style="width:100%; margin:0 0 14px;" onclick="useSortedOrderForRoute()">Use this order for my route</button>`;
     const grouped = roundDaysUsed(rscope).length > 1;
     let lastDay = null, dayIdx = 0;
     shellHtml += `<div id="reorderList">` + rscope.map((c,i)=>{
@@ -2103,20 +2173,25 @@ function renderRoundDetail(main, rn){
       dayIdx++;
       const first = i === 0 || (grouped && (rscope[i-1].visitDay||1) !== day);
       const last = i === rscope.length-1 || (grouped && (rscope[i+1].visitDay||1) !== day);
+      let extra = '';
+      if(reorderSort === 'cleaned'){ const lc = reorderLastCleaned(c); extra = `<div style="font-size:0.75rem; font-weight:700; margin-top:2px; color:var(--ink-muted);">${lc ? 'Last cleaned ' + fmtDate(lc) : 'Never cleaned'}${c.paused ? ' · Paused' : ''}</div>`; }
+      else if(reorderSort === 'due'){ const di = reorderDueInfo(c); extra = `<div style="font-size:0.75rem; font-weight:700; margin-top:2px; color:${di && di.late ? 'var(--amber)' : 'var(--ink-muted)'};">${di ? escapeHtml(di.label) : ''}</div>`; }
+      const dayMenu = `<select aria-label="Day for ${escapeAttr(c.address||'this customer')}" onchange="setVisitDay('${c.id}', this.value)" style="width:auto; min-width:78px; margin:0; padding:6px 8px; font-size:0.75rem; font-weight:800; background:var(--blue-dim); color:var(--blue-deep); border:none; border-radius:10px; flex-shrink:0;">${[1,2,3,4,5].map(d=>`<option value="${d}"${d===day?' selected':''}>Day ${d}</option>`).join('')}</select>`;
       return head + `
       <div class="cust-card reorder-row" data-id="${c.id}" data-day="${day}" style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
-        <button type="button" onpointerdown="startDragReorder(event,'${c.id}')" style="background:none; border:none; padding:6px; margin:-6px; color:var(--ink-muted); cursor:grab; touch-action:none; flex-shrink:0;" aria-label="Drag to reorder">
+        ${sorted ? '' : `<button type="button" onpointerdown="startDragReorder(event,'${c.id}')" style="background:none; border:none; padding:6px; margin:-6px; color:var(--ink-muted); cursor:grab; touch-action:none; flex-shrink:0;" aria-label="Drag to reorder">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>
-        </button>
+        </button>`}
         <div style="flex:1; min-width:0;">
           <div class="cust-addr" style="font-size:0.9375rem; font-weight:800;">${dayIdx}. ${escapeHtml(c.address||'No address')}</div>
           ${c.name?`<div class="cust-name" style="font-size:0.8125rem; color:var(--ink-muted); margin-top:2px;">${escapeHtml(c.name)}</div>`:''}
+          ${extra}
         </div>
-        <button class="btn-open" style="width:auto; padding:6px 10px; font-size:0.75rem; font-weight:800; background:var(--blue-dim); color:var(--blue-deep); flex-shrink:0;" onclick="cycleVisitDay('${c.id}')">Day ${c.visitDay||1}</button>
-        <div style="display:flex; flex-direction:column; gap:6px;">
+        ${dayMenu}
+        ${sorted ? '' : `<div style="display:flex; flex-direction:column; gap:6px;">
           <button class="btn-open icon-plain" style="width:34px; height:28px; padding:0; opacity:${first?'0.3':'1'};" onclick="moveInRound('${c.id}','up')">▲</button>
           <button class="btn-open icon-plain" style="width:34px; height:28px; padding:0; opacity:${last?'0.3':'1'};" onclick="moveInRound('${c.id}','down')">▼</button>
-        </div>
+        </div>`}
       </div>
     `;
     }).join('') + `</div>`;
