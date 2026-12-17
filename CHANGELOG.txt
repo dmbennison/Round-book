@@ -4,6 +4,17 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.389
+  - Reorder route (inside a round): each customer's Day is now a drop-down menu (Day 1 to 5) instead of a button that cycled through
+    the days
+  - New Sort menu in Reorder: My route order (as before, the only one you can drag), Last cleaned (longest ago first, anyone never
+    cleaned at the top, each day on its own) and Due (everyone due now, most overdue first, then everyone due in the next 7 days, each
+    with "Overdue 3 days", "Due today" or "Due Wed 16 Dec"). A sorted list is for looking and planning: dragging is off, but the Day
+    menu still works, and "Use this order for my route" saves it (after you confirm) as the route, in the same careful way as
+    dragging, so anyone not shown keeps their place. The Day filter applies; Sort > Due ignores the Due filter button (which is
+    due-now only) so it can include the next 7 days
+  - User guide (Rounds) explains it. Self-tests added for the sorts
+
 Version 1.388
   - Paused customers are now left out of the price review completely: Reports > Price review due, Marketing > Price rises (so they
     can't be ticked or scheduled by accident), and the 📈 Review badge and note on their card and screen. Everyone else is as before.
