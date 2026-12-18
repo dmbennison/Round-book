@@ -4,6 +4,14 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.390
+  - The website's enquiry form now asks for a postcode (instead of choosing an area), the type of property (Detached, Semi-detached,
+    Terraced, Bungalow, Flat, Business, Other), the number of bedrooms (Studio, 1 to 5, 6 or more) and whether there is a
+    conservatory (Yes / No). In the app they show on the enquiry card and on the enquiry itself ("Postcode", "Property": e.g.
+    "Semi-detached · 3 bedrooms · Conservatory"). "Add as customer" and "Make a quote" fill in the property type and the
+    Conservatory add-on, and put the postcode and bedrooms in the notes. Enquiries from the older form (with an area) still show
+    as before. Self-tests added. Uses the website update that goes with it (no change to the worker)
+
 Version 1.389
   - Reorder route (inside a round): each customer's Day is now a drop-down menu (Day 1 to 5) instead of a button that cycled through
     the days
