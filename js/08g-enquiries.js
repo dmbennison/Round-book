@@ -40,6 +40,9 @@ const ENQ_DELETING_KEY = 'roundBookEnquiriesDeleting';
 const ENQ_MIN_GAP_MS = 20 * 1000;
 const ENQ_POLL_MS = 5 * 60 * 1000;
 const ENQ_SERVICES = ['Window cleaning', 'Gutter cleaning', 'Fascia & soffit cleaning'];
+// What the website's form can say about the property (anything else is dropped when an enquiry is read).
+const ENQ_PROPERTY_TYPES = ['Detached', 'Semi-detached', 'Terraced', 'Bungalow', 'Flat', 'Business', 'Other'];
+const ENQ_BEDROOMS = ['Studio', '1', '2', '3', '4', '5', '6+'];
 const ENQ_AREAS = ['South Tyneside', 'South Shields', 'Jarrow', 'Hebburn', 'Cleadon', 'Boldon', 'Washington', 'Newcastle', 'Sunderland', 'Seaham', 'Murton', 'East Durham'];
 const ENQ_SOURCES = ['Phone call', 'Text message', 'Word of mouth', 'Facebook', 'Leaflet', 'Knocked on door'];
 const enq = { items: [], at: 0, busy: false, error: '', unreadable: 0, deleting: [], photos: {} };
@@ -117,6 +120,11 @@ function enqClean(o, id, at){
   return { id, at: Number(at) || Date.now(), sent: Number(at) || Date.now(),
     name: str(o.name, 100), phone: str(o.phone, 40), email: str(o.email, 120),
     services, area: str(o.area, 60), areaOther: str(o.areaOther, 80), message: str(o.message, 1500), source: str(o.source, 60),
+    // The property, from the website form: a postcode (capitals, digits and spaces only), type, bedrooms, and conservatory Yes / No
+    postcode: str(o.postcode, 12).toUpperCase().replace(/[^A-Z0-9 ]/g, ''),
+    propertyType: ENQ_PROPERTY_TYPES.indexOf(str(o.propertyType, 20)) !== -1 ? str(o.propertyType, 20) : '',
+    bedrooms: ENQ_BEDROOMS.indexOf(str(o.bedrooms, 4)) !== -1 ? str(o.bedrooms, 4) : '',
+    conservatory: str(o.conservatory, 3) === 'Yes' ? 'Yes' : (str(o.conservatory, 3) === 'No' ? 'No' : ''),
     // Where the visitor came from, added by the website (lead tracking): the page they landed on, a rough source, and an optional ?utm_source tag
     lp: str(o.lp, 60).toLowerCase().replace(/[^a-z0-9-]/g, ''), ref: str(o.ref, 20).toLowerCase().replace(/[^a-z0-9_-]/g, ''), utm: str(o.utm, 30).toLowerCase().replace(/[^a-z0-9_-]/g, '') };
 }
@@ -469,6 +477,15 @@ function enqTime(ms){
   if(days === 1) return 'Yesterday ' + hm;
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + hm;
 }
+// "Semi-detached · 3 bedrooms · Conservatory" (or "No conservatory"); empty when the enquiry says nothing about the property.
+function enqPropertyText(e){
+  const beds = e.bedrooms ? (e.bedrooms === 'Studio' ? 'Studio' : e.bedrooms === '1' ? '1 bedroom' : e.bedrooms + ' bedrooms') : '';
+  return [e.propertyType, beds, e.conservatory === 'Yes' ? 'Conservatory' : (e.conservatory === 'No' ? 'No conservatory' : '')].filter(Boolean).join(' · ');
+}
+// What carries into a new customer or quote: the property type (when it is one the app has) and the conservatory add-on.
+function enqPropertyPrefill(e){
+  return { propertyType: PROPERTY_TYPES.indexOf(e.propertyType) !== -1 ? e.propertyType : '', addOnConservatory: e.conservatory === 'Yes' };
+}
 function enqAreaText(e){ return e.area === 'Other' ? (e.areaOther ? 'Other: ' + e.areaOther : 'Other area') : e.area; }
 function renderEnquiries(main){
   const cfg = enqCfg();
@@ -507,12 +524,14 @@ function renderEnquiries(main){
 function enquiryCardHtml(e){
   const contact = [e.phone, e.email].filter(Boolean).map(escapeHtml).join(' · ');
   const what = [e.services.join(', '), enqAreaText(e)].filter(Boolean).map(escapeHtml).join(' — ');
+  const where = [e.postcode, enqPropertyText(e)].filter(Boolean).map(escapeHtml).join(' · ');
   return `<div class="cust-card" data-id="${escapeAttr(e.id)}">
       <div class="cust-top" onclick="openEnquiry('${escapeAttr(e.id)}')">
         <div style="min-width:0;">
           <div class="cust-addr" style="font-size:1rem; font-weight:800; color:var(--ink);">${escapeHtml(e.name || 'No name given')}</div>
           ${contact ? `<div class="cust-name" style="font-size:0.8125rem; font-weight:600; color:var(--ink-muted); margin-top:2px;">${contact}</div>` : ''}
           ${what ? `<div style="font-size:0.8125rem; margin-top:4px; font-weight:700;">${what}</div>` : ''}
+          ${where ? `<div style="font-size:0.8125rem; margin-top:2px; color:var(--ink-muted);">${where}</div>` : ''}
           ${e.source ? `<div style="font-size:0.75rem; margin-top:2px; color:var(--ink-muted);">Via ${escapeHtml(e.source)}</div>` : ''}
           ${enqFoundLine(e) ? `<div style="font-size:0.75rem; margin-top:2px; color:var(--ink-muted);">${escapeHtml(enqFoundLine(e))}</div>` : ''}
           ${e.np ? `<div style="font-size:0.75rem; margin-top:4px; font-weight:700; color:var(--blue-deep);">📷 ${e.np} photo${e.np === 1 ? '' : 's'}</div>` : ''}
@@ -530,6 +549,8 @@ function enqNotes(e){
   const lines = [];
   const what = [e.services.join(', '), enqAreaText(e)].filter(Boolean).join(' — ');
   if(what) lines.push(what);
+  const where = [e.postcode ? 'Postcode ' + e.postcode : '', enqPropertyText(e)].filter(Boolean).join(' · ');
+  if(where) lines.push(where);
   if(e.message) lines.push(e.message);
   return lines.join('\n');
 }
@@ -552,8 +573,9 @@ function openEnquiry(id){
     ${e.email ? `<label>Email</label><div style="margin:0 2px 10px; font-weight:700; word-break:break-all;">${escapeHtml(e.email)}</div>` : ''}
     <label>Interested in</label>
     <div style="margin:0 2px 10px; font-weight:700;">${e.services.length ? escapeHtml(e.services.join(', ')) : 'Not said'}</div>
-    <label>Area</label>
-    <div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(enqAreaText(e) || 'Not said')}</div>
+    ${(enqAreaText(e) || !e.postcode) ? `<label>Area</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(enqAreaText(e) || 'Not said')}</div>` : ''}
+    ${e.postcode ? `<label>Postcode</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(e.postcode)}</div>` : ''}
+    ${enqPropertyText(e) ? `<label>Property</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(enqPropertyText(e))}</div>` : ''}
     ${e.source ? `<label>How they got in touch</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(e.source)}</div>` : ''}
     ${enqFoundLine(e) ? `<label>Where they came from</label><div style="margin:0 2px 10px; font-weight:700;">${escapeHtml(enqFoundLine(e).replace('Found you via ', ''))}</div>` : ''}
     ${e.message ? `<label>Message</label><div style="margin:0 2px 14px; white-space:pre-wrap; line-height:1.5;">${escapeHtml(e.message)}</div>` : ''}
@@ -570,13 +592,13 @@ async function enquiryToCustomer(id){
   const e = enq.items.find(x => x.id === id);
   if(!e) return;
   if(!(await enqNeedPhotos(id))) return;
-  openCustomerForm(null, { photoCount: e.np || 0, name: e.name, phone: e.phone, email: e.email, notes: (e.source ? 'Enquiry via ' + e.source : 'Website enquiry') + ': ' + enqNotes(e).replace(/\n/g, ' — '), enquiryId: e.id, foundVia: leadChannelKey(e) });
+  openCustomerForm(null, Object.assign(enqPropertyPrefill(e), { photoCount: e.np || 0, name: e.name, phone: e.phone, email: e.email, notes: (e.source ? 'Enquiry via ' + e.source : 'Website enquiry') + ': ' + enqNotes(e).replace(/\n/g, ' — '), enquiryId: e.id, foundVia: leadChannelKey(e) }));
 }
 async function enquiryToQuote(id){
   const e = enq.items.find(x => x.id === id);
   if(!e) return;
   if(!(await enqNeedPhotos(id))) return;
-  openQuoteForm(null, { photoCount: e.np || 0, name: e.name, phone: e.phone, email: e.email, notes: enqNotes(e), enquiryId: e.id, foundVia: leadChannelKey(e) }, () => setTab('enquiries'));
+  openQuoteForm(null, Object.assign(enqPropertyPrefill(e), { photoCount: e.np || 0, name: e.name, phone: e.phone, email: e.email, notes: enqNotes(e), enquiryId: e.id, foundVia: leadChannelKey(e) }), () => setTab('enquiries'));
 }
 function enquiryRemove(id){
   appConfirm('Remove this enquiry? It is deleted from the inbox, so it disappears on all your devices. This can’t be undone.', {

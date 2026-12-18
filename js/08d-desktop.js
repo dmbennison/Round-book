@@ -190,7 +190,7 @@ function paneDashEnquiries(){
   const rows = oldest.slice(0, 6).map(e => pdRow({
     click: `openEnquiry('${escapeAttr(e.id)}')`,
     title: escapeHtml(e.name || e.phone || e.email || 'Enquiry'),
-    sub: [e.services.join(', '), enqAreaText(e), `${ageDays(e)}d waiting`].filter(Boolean).map(escapeHtml).join(' · ')
+    sub: [e.services.join(', '), enqAreaText(e) || e.postcode, `${ageDays(e)}d waiting`].filter(Boolean).map(escapeHtml).join(' · ')
   })).join('');
   const status = enq.error ? `<div class="pd-note" style="margin:0 0 10px;">${escapeHtml(enq.error)}</div>` : (enq.at ? `<div class="pd-note" style="margin:0 0 10px;">Checked ${escapeHtml(enqTime(enq.at).toLowerCase())}</div>` : '');
   return `<h2 class="pd-title">Enquiries</h2>

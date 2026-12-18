@@ -1045,6 +1045,19 @@ async function runSelfTests(){
       } finally { data.customers = saved; }
     } finally { roundDayFilter = savedDay; roundFilterMode = savedMode; }
   });
+  group('Enquiries: postcode, property type, bedrooms and conservatory', () => {
+    const e = enqClean({ name: 'A', services: ['Window cleaning'], postcode: 'ne34 6xx', propertyType: 'Semi-detached', bedrooms: '3', conservatory: 'Yes' }, 'i1', 1);
+    eq('read: postcode tidied to capitals, the rest kept', [e.postcode, e.propertyType, e.bedrooms, e.conservatory], ['NE34 6XX', 'Semi-detached', '3', 'Yes']);
+    const bad = enqClean({ postcode: '<img src=x onerror=alert(1)>', propertyType: 'Castle', bedrooms: '99', conservatory: 'maybe' }, 'i2', 1);
+    eq('read: odd values are dropped (type, bedrooms and conservatory only take their own choices; the postcode keeps just letters, digits and spaces)', [bad.propertyType, bad.bedrooms, bad.conservatory, /^[A-Z0-9 ]*$/.test(bad.postcode)], ['', '', '', true]);
+    eq('read: an older enquiry (area, no property details) has them empty', (() => { const o = enqClean({ name: 'B', area: 'Jarrow' }, 'i3', 1); return [o.area, o.postcode, o.propertyType, o.bedrooms, o.conservatory]; })(), ['Jarrow', '', '', '', '']);
+    eq('property text', enqPropertyText(e), 'Semi-detached · 3 bedrooms · Conservatory');
+    eq('property text: studio, one bedroom, no conservatory, 6 or more', [enqPropertyText({ propertyType: 'Flat', bedrooms: 'Studio', conservatory: 'No' }), enqPropertyText({ bedrooms: '1' }), enqPropertyText({ bedrooms: '6+' }), enqPropertyText({})], ['Flat · Studio · No conservatory', '1 bedroom', '6+ bedrooms', '']);
+    eq('goes into a new customer or quote: the type the app has and the conservatory add-on', [enqPropertyPrefill(e), enqPropertyPrefill({ propertyType: 'Other', conservatory: 'No' })], [{ propertyType: 'Semi-detached', addOnConservatory: true }, { propertyType: '', addOnConservatory: false }]);
+    const notes = enqNotes(e);
+    yes('notes carry the postcode, property and bedrooms', notes.includes('Postcode NE34 6XX') && notes.includes('Semi-detached · 3 bedrooms · Conservatory'));
+    yes('the card shows postcode and property, as plain text', (() => { const c = enquiryCardHtml(Object.assign({}, e, { name: '<b>x</b>' })); return c.includes('NE34 6XX') && c.includes('3 bedrooms') && !c.includes('<b>x</b>'); })());
+  });
   group('Price review leaves out paused customers', () => {
     const saved = data.customers, T = PROPERTY_TYPES[0];
     const mk = (id, extra) => Object.assign({ id, round: 'PauseTest', propertyType: T, price: 20, name: '', address: id, frequencyWeeks: 4, paused: false,
