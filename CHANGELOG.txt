@@ -4,6 +4,20 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.391
+  - New My rates screen (Marketing > Pricing): enter what you charge. Prices for windows (and, optionally, gutters and fascias) for
+    each property type and range of bedrooms, starting with the usual list (terraced, 2-3 and 4+ bed semi-detached, 3-4 and 5+ bed
+    detached, bungalow, flat, business) that you can change, remove or add to ("+ Add a band"); extras for a conservatory,
+    extension and garage door; fronts only as a % of the price; an extra % for houses cleaned every 8 weeks or longer; and a
+    minimum price. The first band that matches is used, and you are told if two overlap. Prices are for one regular clean, and
+    where a % makes a price that is not a whole number it is rounded up to the next pound
+  - Bedrooms is now a property detail (customers, quotes and jobs, and in the spreadsheet export). It carries across when a quote
+    becomes a customer or job and from a website enquiry (the form already asks)
+  - A "From my rates" box under the property fields of the customer, quote and job forms suggests the price as you choose the
+    type, bedrooms, add-ons and (on a customer) how often: "Use" puts it in a customer's price; "Add to quote" / "Add to job" adds
+    the lines, with "+ Gutter cleaning" / "+ Fascia cleaning" buttons when you have set those. It only ever suggests
+  - User guide (Marketing) explains it. Self-tests added for the rates and the sums
+
 Version 1.390
   - The website's enquiry form now asks for a postcode (instead of choosing an area), the type of property (Detached, Semi-detached,
     Terraced, Bungalow, Flat, Business, Other), the number of bedrooms (Studio, 1 to 5, 6 or more) and whether there is a

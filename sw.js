@@ -1,4 +1,4 @@
-const CACHE_NAME = 'round-book-v1.390';
+const CACHE_NAME = 'round-book-v1.391';
 
 // The app itself. These are all-or-nothing: a new version only takes over once EVERY one of
 // these has downloaded fresh. If any fails (a dropped connection, a half-finished deploy) the
@@ -12,6 +12,7 @@ const CORE = [
   './js/03-customers.js',
   './js/04-photos-messaging.js',
   './js/05-jobs-quotes.js',
+  './js/05b-rates.js',
   './js/06-settings-reports-a.js',
   './js/07-reports-b.js',
   './js/07c-schedule.js',
