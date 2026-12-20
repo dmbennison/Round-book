@@ -614,7 +614,16 @@ function renderMarketing(main){
       </div>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px; color:var(--ink-muted); flex-shrink:0;"><path d="M9 18l6-6-6-6"/></svg>
     </button>`;
+  const rcNow = rateCardGet();
   html += `<div class="section-label">Pricing</div>
+    <button class="backup-btn" onclick="openRateCard()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h12"/></svg>
+      <div style="flex:1; min-width:0;">
+        <div class="t1">My rates</div>
+        <div class="t2" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${rateCardHasRates(rcNow) ? `${rateCardSetCount(rcNow)} price${rateCardSetCount(rcNow) === 1 ? '' : 's'} set: used to suggest prices for new customers and quotes` : 'What you charge by property type, bedrooms and extras'}</div>
+      </div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px; color:var(--ink-muted); flex-shrink:0;"><path d="M9 18l6-6-6-6"/></svg>
+    </button>
     <button class="backup-btn" onclick="openPriceRises()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
       <div style="flex:1; min-width:0;">

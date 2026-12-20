@@ -482,9 +482,9 @@ function enqPropertyText(e){
   const beds = e.bedrooms ? (e.bedrooms === 'Studio' ? 'Studio' : e.bedrooms === '1' ? '1 bedroom' : e.bedrooms + ' bedrooms') : '';
   return [e.propertyType, beds, e.conservatory === 'Yes' ? 'Conservatory' : (e.conservatory === 'No' ? 'No conservatory' : '')].filter(Boolean).join(' · ');
 }
-// What carries into a new customer or quote: the property type (when it is one the app has) and the conservatory add-on.
+// What carries into a new customer or quote: the property type (when it is one the app has), the bedrooms and the conservatory add-on.
 function enqPropertyPrefill(e){
-  return { propertyType: PROPERTY_TYPES.indexOf(e.propertyType) !== -1 ? e.propertyType : '', addOnConservatory: e.conservatory === 'Yes' };
+  return { propertyType: PROPERTY_TYPES.indexOf(e.propertyType) !== -1 ? e.propertyType : '', bedrooms: e.bedrooms || '', addOnConservatory: e.conservatory === 'Yes' };
 }
 function enqAreaText(e){ return e.area === 'Other' ? (e.areaOther ? 'Other: ' + e.areaOther : 'Other area') : e.area; }
 function renderEnquiries(main){

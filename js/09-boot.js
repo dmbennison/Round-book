@@ -1045,6 +1045,56 @@ async function runSelfTests(){
       } finally { data.customers = saved; }
     } finally { roundDayFilter = savedDay; roundFilterMode = savedMode; }
   });
+  group('My rates: bands, extras, adjustments', () => {
+    const rc = rateCardClean({
+      bands: [
+        { type: 'Semi-detached', minBeds: 2, maxBeds: 3, windows: 15, gutters: 80, fascias: 70 },
+        { type: 'Semi-detached', minBeds: 4, windows: 20 },
+        { type: 'Detached', minBeds: 3, maxBeds: 4, windows: 22 },
+        { type: 'Detached', minBeds: 5, windows: 28 },
+        { type: 'Bungalow', windows: 14 },
+        { type: 'Terraced' }
+      ],
+      extras: { conservatory: 5, extension: 4, garageDoor: 3 }, frontsOnlyPct: 50, longGapWeeks: 8, longGapPct: 25
+    });
+    const q = (o) => rateCardQuote(rc, o);
+    eq('2–3 bed semi: £15', q({ propertyType: 'Semi-detached', bedrooms: '3' }).price, 15);
+    eq('4+ bed semi: £20 (a 6+ counts as 6)', [q({ propertyType: 'Semi-detached', bedrooms: '4' }).price, q({ propertyType: 'Semi-detached', bedrooms: '6+' }).price], [20, 20]);
+    eq('detached 3–4 and 5+', [q({ propertyType: 'Detached', bedrooms: '4' }).price, q({ propertyType: 'Detached', bedrooms: '5' }).price], [22, 28]);
+    eq('bungalow: any bedrooms, so none needed', [q({ propertyType: 'Bungalow' }).price, q({ propertyType: 'Bungalow', bedrooms: '2' }).price], [14, 14]);
+    eq('extras added: semi 3 bed + conservatory + garage door = £23', q({ propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true, addOnGarageDoor: true }).price, 23);
+    eq('fronts only is 50%, rounded up to the next pound: £15 → £8', q({ propertyType: 'Semi-detached', bedrooms: '3', frontsOnly: true }).price, 8);
+    eq('fronts only with an extra: the extra is not halved (£8 + £5)', q({ propertyType: 'Semi-detached', bedrooms: '3', frontsOnly: true, addOnConservatory: true }).price, 13);
+    eq('8-weekly adds 25% (£15 → £18.75 → £19); 4- and 6-weekly do not', [q({ propertyType: 'Semi-detached', bedrooms: '3', weeks: 8 }).price, q({ propertyType: 'Semi-detached', bedrooms: '3', weeks: 6 }).price, q({ propertyType: 'Semi-detached', bedrooms: '3', weeks: 4 }).price], [19, 15, 15]);
+    eq('12-weekly with extras: (15 + 5) × 1.25 = £25', q({ propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true, weeks: 12 }).price, 25);
+    eq('without a minimum price, fronts only bungalow is £7', q({ propertyType: 'Bungalow', frontsOnly: true }).price, 7);
+    eq('a minimum price of £10 lifts it (fronts only bungalow £14 → £7 → £10)', rateCardQuote(Object.assign({}, rc, { minPrice: 10 }), { propertyType: 'Bungalow', frontsOnly: true }).price, 10);
+    eq('and the minimum is folded into the quote lines', rateCardItems(Object.assign({}, rc, { minPrice: 10 }), { propertyType: 'Bungalow', frontsOnly: true })[0].price, 10);
+    eq('nothing chosen', q({}).reason, 'type');
+    eq('semi with no bedrooms: ask for them', q({ propertyType: 'Semi-detached' }).reason, 'bedrooms');
+    eq('terraced has no price yet', q({ propertyType: 'Terraced' }).reason, 'noRate');
+    eq('a type with no band', q({ propertyType: 'Flat' }).reason, 'noBand');
+    eq('a bedroom count no band covers', q({ propertyType: 'Semi-detached', bedrooms: 'Studio' }).reason, 'noBand');
+    eq('an extra with no price is reported, not guessed', rateCardQuote(rateCardClean({ bands: [{ type: 'Flat', windows: 9 }] }), { propertyType: 'Flat', addOnConservatory: true }).missing, ['Conservatory']);
+    eq('quote lines: windows (fronts only applied) then extras, no every-N-weeks %', rateCardItems(rc, { propertyType: 'Semi-detached', bedrooms: '3', frontsOnly: true, addOnConservatory: true, weeks: 12 }).map(i => i.price), [8, 5]);
+    yes('quote lines are described', rateCardItems(rc, { propertyType: 'Semi-detached', bedrooms: '3' })[0].desc.includes('Semi-detached') && rateCardItems(rc, { propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true })[1].desc === 'Conservatory');
+    eq('labels', [rateBandLabel(rc.bands[0]), rateBandLabel(rc.bands[1]), rateBandLabel(rc.bands[4])], ['Semi-detached · 2–3 bedrooms', 'Semi-detached · 4+ bedrooms', 'Bungalow']);
+    eq('overlaps are found', rateBandOverlaps(rateCardClean({ bands: [{ type: 'Detached', minBeds: 3, maxBeds: 4 }, { type: 'Detached', minBeds: 4 }, { type: 'Flat' }] })).length, 1);
+    eq('no overlap when the ranges only touch at different numbers', rateBandOverlaps(rc), []);
+  });
+  group('My rates: stored data is cleaned', () => {
+    const c = rateCardClean({ bands: [{ type: 'Castle', windows: 5 }, { type: '<img src=x onerror=alert(1)>' }, { type: 'Flat', minBeds: 5, maxBeds: 2, windows: '12.345', gutters: -4, fascias: 'abc' }, null], extras: { conservatory: '6', extension: 'x' }, frontsOnlyPct: 400, longGapWeeks: 0, longGapPct: '30', minPrice: '' });
+    eq('only known property types survive; ranges are put the right way round; bad numbers become blank', c.bands, [{ type: 'Flat', minBeds: 2, maxBeds: 5, windows: 12.35, gutters: null, fascias: null }]);
+    eq('extras, fronts only (never over 100%), weeks (at least 2), %, minimum', [c.extras.conservatory, c.extras.extension, c.frontsOnlyPct, c.longGapWeeks, c.longGapPct, c.minPrice], [6, null, 100, 2, 30, null]);
+    const none = rateCardClean(undefined);
+    eq('nothing stored gives the usual starting list with no prices', [none.bands.length, none.bands.filter(b => b.windows != null).length, rateCardHasRates(none)], [8, 0, false]);
+    eq('the usual list has the bands you asked for', none.bands.map(rateBandLabel), ['Terraced', 'Semi-detached · 2–3 bedrooms', 'Semi-detached · 4+ bedrooms', 'Detached · 3–4 bedrooms', 'Detached · 5+ bedrooms', 'Bungalow', 'Flat', 'Business']);
+    eq('an empty list stays empty (everything removed on purpose)', rateCardClean({ bands: [] }).bands.length, 0);
+    eq('bedroom choices as numbers', ['Studio', '1', '4', '6+', '', 'x', '99'].map(bedroomsNum), [0, 1, 4, 6, null, null, null]);
+    eq('bedroom text', [bedroomsText('Studio'), bedroomsText('1'), bedroomsText('3'), bedroomsText('6+'), bedroomsText('')], ['Studio', '1 bedroom', '3 bedrooms', '6+ bedrooms', '']);
+    eq('property summary includes bedrooms', propertySummaryText({ propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true }), 'Semi-detached · 3 bed · Conservatory');
+    eq('bedrooms carries with the property details', propertyDetailsOf({ propertyType: 'Flat', bedrooms: '2' }).bedrooms, '2');
+  });
   group('Enquiries: postcode, property type, bedrooms and conservatory', () => {
     const e = enqClean({ name: 'A', services: ['Window cleaning'], postcode: 'ne34 6xx', propertyType: 'Semi-detached', bedrooms: '3', conservatory: 'Yes' }, 'i1', 1);
     eq('read: postcode tidied to capitals, the rest kept', [e.postcode, e.propertyType, e.bedrooms, e.conservatory], ['NE34 6XX', 'Semi-detached', '3', 'Yes']);
@@ -1053,7 +1103,7 @@ async function runSelfTests(){
     eq('read: an older enquiry (area, no property details) has them empty', (() => { const o = enqClean({ name: 'B', area: 'Jarrow' }, 'i3', 1); return [o.area, o.postcode, o.propertyType, o.bedrooms, o.conservatory]; })(), ['Jarrow', '', '', '', '']);
     eq('property text', enqPropertyText(e), 'Semi-detached · 3 bedrooms · Conservatory');
     eq('property text: studio, one bedroom, no conservatory, 6 or more', [enqPropertyText({ propertyType: 'Flat', bedrooms: 'Studio', conservatory: 'No' }), enqPropertyText({ bedrooms: '1' }), enqPropertyText({ bedrooms: '6+' }), enqPropertyText({})], ['Flat · Studio · No conservatory', '1 bedroom', '6+ bedrooms', '']);
-    eq('goes into a new customer or quote: the type the app has and the conservatory add-on', [enqPropertyPrefill(e), enqPropertyPrefill({ propertyType: 'Other', conservatory: 'No' })], [{ propertyType: 'Semi-detached', addOnConservatory: true }, { propertyType: '', addOnConservatory: false }]);
+    eq('goes into a new customer or quote: the type the app has, the bedrooms and the conservatory add-on', [enqPropertyPrefill(e), enqPropertyPrefill({ propertyType: 'Other', conservatory: 'No' })], [{ propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true }, { propertyType: '', bedrooms: '', addOnConservatory: false }]);
     const notes = enqNotes(e);
     yes('notes carry the postcode, property and bedrooms', notes.includes('Postcode NE34 6XX') && notes.includes('Semi-detached · 3 bedrooms · Conservatory'));
     yes('the card shows postcode and property, as plain text', (() => { const c = enquiryCardHtml(Object.assign({}, e, { name: '<b>x</b>' })); return c.includes('NE34 6XX') && c.includes('3 bedrooms') && !c.includes('<b>x</b>'); })());

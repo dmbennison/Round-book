@@ -28,6 +28,7 @@ function openSheet(html, onClose){
   document.getElementById('overlay').classList.toggle('top-sheet', !!document.querySelector('#sheet ' + SHEET_TEXT_ENTRY.split(',').join(', #sheet ')));
   document.getElementById('overlay').classList.add('show');
   fitTopSheetToViewport();
+  if(typeof rateBoxRefreshAll === 'function') rateBoxRefreshAll(); // the suggested price under the property fields of a form (05b-rates.js)
 }
 // Fields that bring up the keyboard (or, for dates and times, a picker at the bottom of the screen).
 const SHEET_TEXT_ENTRY = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=button]):not([type=submit]):not([type=hidden]):not([type=color]),textarea';
@@ -111,38 +112,45 @@ function propertyFieldsHtml(obj, prefix){
   obj = obj || {};
   return `
     <label>Property type <span style="text-transform:none; font-weight:500; opacity:0.7;">(optional)</span></label>
-    <select id="${prefix}_propertyType">
+    <select id="${prefix}_propertyType" onchange="rateBoxUpdate('${prefix}')">
       <option value="">— Not set —</option>
       ${PROPERTY_TYPES.map(t=>`<option value="${escapeAttr(t)}" ${obj.propertyType===t?'selected':''}>${t}</option>`).join('')}
     </select>
+    <label style="margin-top:10px;">Bedrooms <span style="text-transform:none; font-weight:500; opacity:0.7;">(optional)</span></label>
+    <select id="${prefix}_bedrooms" onchange="rateBoxUpdate('${prefix}')">
+      <option value="">— Not set —</option>
+      ${['Studio','1','2','3','4','5','6+'].map(b=>`<option value="${b}" ${String(obj.bedrooms||'')===b?'selected':''}>${b === '6+' ? '6 or more' : b}</option>`).join('')}
+    </select>
     <label style="display:flex; align-items:center; gap:8px; margin-top:10px; text-transform:none; font-weight:600; cursor:pointer;">
-      <input type="checkbox" id="${prefix}_frontsOnly" ${obj.frontsOnly?'checked':''} style="width:18px; height:18px; margin:0;">
+      <input type="checkbox" id="${prefix}_frontsOnly" onchange="rateBoxUpdate('${prefix}')" ${obj.frontsOnly?'checked':''} style="width:18px; height:18px; margin:0;">
       Fronts only
     </label>
     <label style="margin-top:12px;">Add-ons <span style="text-transform:none; font-weight:500; opacity:0.7;">(optional)</span></label>
     <div style="display:flex; flex-wrap:wrap; gap:8px 16px; margin:2px 2px 8px;">
       <label style="display:flex; align-items:center; gap:6px; text-transform:none; font-weight:600; margin:0; cursor:pointer;">
-        <input type="checkbox" id="${prefix}_addOnConservatory" ${obj.addOnConservatory?'checked':''} style="width:17px; height:17px; margin:0;"> Conservatory
+        <input type="checkbox" id="${prefix}_addOnConservatory" onchange="rateBoxUpdate('${prefix}')" ${obj.addOnConservatory?'checked':''} style="width:17px; height:17px; margin:0;"> Conservatory
       </label>
       <label style="display:flex; align-items:center; gap:6px; text-transform:none; font-weight:600; margin:0; cursor:pointer;">
-        <input type="checkbox" id="${prefix}_addOnExtension" ${obj.addOnExtension?'checked':''} style="width:17px; height:17px; margin:0;"> Extension
+        <input type="checkbox" id="${prefix}_addOnExtension" onchange="rateBoxUpdate('${prefix}')" ${obj.addOnExtension?'checked':''} style="width:17px; height:17px; margin:0;"> Extension
       </label>
       <label style="display:flex; align-items:center; gap:6px; text-transform:none; font-weight:600; margin:0; cursor:pointer;">
-        <input type="checkbox" id="${prefix}_addOnGarageDoor" ${obj.addOnGarageDoor?'checked':''} style="width:17px; height:17px; margin:0;"> Garage door
+        <input type="checkbox" id="${prefix}_addOnGarageDoor" onchange="rateBoxUpdate('${prefix}')" ${obj.addOnGarageDoor?'checked':''} style="width:17px; height:17px; margin:0;"> Garage door
       </label>
     </div>
     <input type="text" id="${prefix}_addOnOther" value="${escapeAttr(obj.addOnOther||'')}" placeholder="Other add-ons, e.g. summer house (optional)">
+    <div id="${prefix}_rateBox" style="margin:10px 2px 4px;"></div>
   `;
 }
 // Reads the property fields for a given form-field prefix — used both for
 // saving (payload) and for change-detection snapshots (customer form).
 function readPropertyPayload(prefix){
   const el = (elId) => document.getElementById(prefix+elId);
-  const typeEl = el('_propertyType'), frontsEl = el('_frontsOnly'),
+  const typeEl = el('_propertyType'), bedsEl = el('_bedrooms'), frontsEl = el('_frontsOnly'),
         consEl = el('_addOnConservatory'), extEl = el('_addOnExtension'),
         garageEl = el('_addOnGarageDoor'), otherEl = el('_addOnOther');
   return {
     propertyType: typeEl ? typeEl.value : '',
+    bedrooms: bedsEl ? bedsEl.value : '',
     frontsOnly: frontsEl ? frontsEl.checked : false,
     addOnConservatory: consEl ? consEl.checked : false,
     addOnExtension: extEl ? extEl.checked : false,
@@ -155,6 +163,7 @@ function propertySummaryText(obj){
   if(!obj) return '';
   const parts = [];
   if(obj.propertyType) parts.push(obj.propertyType);
+  if(obj.bedrooms) parts.push(obj.bedrooms === 'Studio' ? 'Studio' : (obj.bedrooms === '1' ? '1 bed' : obj.bedrooms + ' bed'));
   const addOns = [];
   if(obj.addOnConservatory) addOns.push('Conservatory');
   if(obj.addOnExtension) addOns.push('Extension');
@@ -170,6 +179,7 @@ function propertyDetailsOf(obj){
   if(!obj) return {};
   return {
     propertyType: obj.propertyType||'',
+    bedrooms: obj.bedrooms||'',
     frontsOnly: !!obj.frontsOnly,
     addOnConservatory: !!obj.addOnConservatory,
     addOnExtension: !!obj.addOnExtension,
@@ -225,7 +235,7 @@ function openCustomerForm(existing, prefill){
       </div>
       <div>
         <label>Clean every (weeks)</label>
-        <input type="number" id="f_freq" value="${c.frequencyWeeks||4}" min="1">
+        <input type="number" id="f_freq" value="${c.frequencyWeeks||4}" min="1" oninput="rateBoxUpdate('f')">
       </div>
     </div>
     <label>Notes</label>

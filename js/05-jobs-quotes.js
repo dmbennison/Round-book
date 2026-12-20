@@ -156,11 +156,13 @@ function fillPropertyFields(prefix, src){
   const set = (elId, val) => { const el = document.getElementById(prefix+elId); if(el) el.value = val; };
   const check = (elId, val) => { const el = document.getElementById(prefix+elId); if(el) el.checked = !!val; };
   set('_propertyType', src.propertyType||'');
+  set('_bedrooms', src.bedrooms||'');
   check('_frontsOnly', src.frontsOnly);
   check('_addOnConservatory', src.addOnConservatory);
   check('_addOnExtension', src.addOnExtension);
   check('_addOnGarageDoor', src.addOnGarageDoor);
   set('_addOnOther', src.addOnOther||'');
+  if(typeof rateBoxUpdate === 'function') rateBoxUpdate(prefix);
 }
 
 function openJobForm(existing, prefill, returnTo){
