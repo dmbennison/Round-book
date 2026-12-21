@@ -4,6 +4,20 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.392
+  - Reports > Price review due now has a "From my rates" column beside the suggested price: what My rates (Marketing > Pricing) would
+    charge for that customer's property type, bedrooms, fronts only, add-ons and how often they are cleaned, and how far it is above or
+    below the suggested price. Each round and the overall total also show what My rates would give. Where a rate can't be worked out the
+    row says why (no property type, no bedrooms, no rate for that property). It is a comparison only: Price rises still fills in the
+    Suggested price. The column only appears once you have set some prices in My rates
+  - Website estimate tool: My rates has a new "Website estimate tool" section. "Save and put these prices on my website" publishes your
+    windows prices (never gutters, fascias or anything about a customer) and the website shows a "Window cleaning estimate" on the home
+    page and the window cleaning page, where a visitor picks their property type, bedrooms, how often and any extras to see a price,
+    with a "Get a free quote" button that fills in the enquiry form. Once published, every save of My rates updates the website
+    too; "Take the estimate tool off my website" removes it. Needs the newest worker.js on Cloudflare and the new estimate.js and
+    updated pages on the website
+  - User guide updated. Self-tests added for the rate comparison and for what is published
+
 Version 1.391
   - New My rates screen (Marketing > Pricing): enter what you charge. Prices for windows (and, optionally, gutters and fascias) for
     each property type and range of bedrooms, starting with the usual list (terraced, 2-3 and 4+ bed semi-detached, 3-4 and 5+ bed
