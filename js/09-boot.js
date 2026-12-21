@@ -1095,6 +1095,39 @@ async function runSelfTests(){
     eq('property summary includes bedrooms', propertySummaryText({ propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true }), 'Semi-detached · 3 bed · Conservatory');
     eq('bedrooms carries with the property details', propertyDetailsOf({ propertyType: 'Flat', bedrooms: '2' }).bedrooms, '2');
   });
+  group('My rates: comparison on the price review, and what is published to the website', () => {
+    const rc = rateCardClean({
+      bands: [
+        { type: 'Semi-detached', minBeds: 2, maxBeds: 3, windows: 15, gutters: 80, fascias: 70 },
+        { type: 'Semi-detached', minBeds: 4, windows: 20 },
+        { type: 'Bungalow', windows: 14 },
+        { type: 'Terraced' }
+      ],
+      extras: { conservatory: 5, extension: 4, garageDoor: 3 }, frontsOnlyPct: 50, longGapWeeks: 8, longGapPct: 25
+    });
+    const r = c => rateForCustomer(rc, c);
+    eq('a semi with 3 bedrooms: £15', r({ propertyType: 'Semi-detached', bedrooms: '3' }), { ok: true, price: 15, missing: [] });
+    eq('their conservatory and garage door are added: £15 + £5 + £3', r({ propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true, addOnGarageDoor: true }).price, 23);
+    eq('fronts only: £15 → £8', r({ propertyType: 'Semi-detached', bedrooms: '3', frontsOnly: true }).price, 8);
+    eq('how often they are cleaned counts: 12-weekly £15 → £19, 6-weekly unchanged', [r({ propertyType: 'Semi-detached', bedrooms: '3', frequencyWeeks: 12 }).price, r({ propertyType: 'Semi-detached', bedrooms: '3', frequencyWeeks: 6 }).price], [19, 15]);
+    eq('no frequency recorded is treated as 4-weekly', r({ propertyType: 'Bungalow' }).price, 14);
+    eq('no property type says so', r({ propertyType: '' }).why, 'No property type');
+    eq('a type with several bedroom bands needs the bedrooms', r({ propertyType: 'Semi-detached' }).why, 'No bedrooms recorded');
+    eq('a band with no price yet', r({ propertyType: 'Terraced' }).why, 'No price set');
+    eq('a type with no band', r({ propertyType: 'Flat' }).why, 'No rate for this property');
+    eq('an add-on with no price is reported, not guessed', rateForCustomer(rateCardClean({ bands: [{ type: 'Flat', windows: 9 }] }), { propertyType: 'Flat', addOnExtension: true }).missing, ['Extension']);
+    eq('no rates set at all', rateForCustomer(rateCardClean({ bands: [] }), { propertyType: 'Flat' }).why, 'No rates set');
+    const sub = t => `|${t}`;
+    eq('above the suggested price', priceReviewRateCell(rc, { price: 12, propertyType: 'Semi-detached', bedrooms: '3' }, { suggested: 14 }, sub).html, '<b>£15</b>|£1 above suggested');
+    eq('below the suggested price', priceReviewRateCell(rc, { price: 12, propertyType: 'Bungalow' }, { suggested: 16 }, sub).html, '<b>£14</b>|£2 below suggested');
+    eq('the same as the suggested price', priceReviewRateCell(rc, { price: 12, propertyType: 'Bungalow' }, { suggested: 14 }, sub).html, '<b>£14</b>|Same as suggested');
+    eq('no suggestion (no price): compared with what they pay now', priceReviewRateCell(rc, { price: 10, propertyType: 'Bungalow' }, { suggested: null }, sub).html, '<b>£14</b>|£4 above now');
+    eq('a rate that can’t be worked out shows a dash and the reason, and adds nothing to the totals', [priceReviewRateCell(rc, { price: 10, propertyType: '' }, { suggested: 11 }, sub).price, priceReviewRateCell(rc, { price: 10, propertyType: '' }, { suggested: 11 }, sub).html], [null, '–|No property type']);
+    const pub = ratePublicPayload(rc);
+    eq('published: only bands with a windows price, and only type, bedrooms and the windows price', pub.bands, [{ type: 'Semi-detached', minBeds: 2, maxBeds: 3, windows: 15 }, { type: 'Semi-detached', minBeds: 4, maxBeds: null, windows: 20 }, { type: 'Bungalow', minBeds: null, maxBeds: null, windows: 14 }]);
+    yes('published: gutters and fascias are never included', !JSON.stringify(pub).includes('gutters') && !JSON.stringify(pub).includes('fascias'));
+    eq('published: extras, fronts only %, every-N-weeks and minimum', [pub.extras, pub.frontsOnlyPct, pub.longGapWeeks, pub.longGapPct, pub.minPrice], [{ conservatory: 5, extension: 4, garageDoor: 3 }, 50, 8, 25, null]);
+  });
   group('Enquiries: postcode, property type, bedrooms and conservatory', () => {
     const e = enqClean({ name: 'A', services: ['Window cleaning'], postcode: 'ne34 6xx', propertyType: 'Semi-detached', bedrooms: '3', conservatory: 'Yes' }, 'i1', 1);
     eq('read: postcode tidied to capitals, the rest kept', [e.postcode, e.propertyType, e.bedrooms, e.conservatory], ['NE34 6XX', 'Semi-detached', '3', 'Yes']);

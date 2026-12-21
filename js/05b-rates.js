@@ -284,6 +284,7 @@ function openRateCard(startAgain){
     <div class="form-actions" style="margin-top:14px;">
       <button class="btn-primary" onclick="saveRateCard()">Save my rates</button>
     </div>
+    ${rateWebsiteBoxHtml()}
     <button class="btn-danger-text" onclick="rateStartAgain()" style="color:var(--ink-muted);">Start again with the usual list</button>
   `);
 }
@@ -324,5 +325,107 @@ function saveRateCard(){
   closeSheet();
   render();
   const overlaps = rateBandOverlaps(rc);
-  toast(overlaps.length ? `Saved. Note: ${overlaps[0]} overlap, so the first one listed is used` : (rateCardHasRates(rc) ? 'My rates saved' : 'Saved, but no prices are set yet'));
+  const msg = overlaps.length ? `Saved. Note: ${overlaps[0]} overlap, so the first one listed is used` : (rateCardHasRates(rc) ? 'My rates saved' : 'Saved, but no prices are set yet');
+  toast(msg);
+  // Already on the website: keep the estimate tool in step with what was just saved.
+  if(data.settings.rateCardPublished) rateWebsiteSync(rc, msg);
+}
+
+/* ----- the website estimate tool -----
+   The website's "Window cleaning estimate" works from the same prices as My rates. They are published to the Cloudflare worker (the same
+   one that carries the website offer banner), which serves them to the website. Public by design: only the windows prices by property
+   type and bedrooms, the extras, the fronts-only %, the every-N-weeks % and the minimum price go (never gutters, fascias or anything
+   about a customer). Published only when you tap Publish; once published, every save of My rates updates the website too. */
+function ratePublicPayload(rc){
+  rc = rateCardClean(rc);
+  return {
+    bands: rc.bands.filter(b => b.windows != null).map(b => ({ type: b.type, minBeds: b.minBeds, maxBeds: b.maxBeds, windows: b.windows })),
+    extras: { conservatory: rc.extras.conservatory, extension: rc.extras.extension, garageDoor: rc.extras.garageDoor },
+    frontsOnlyPct: rc.frontsOnlyPct, longGapWeeks: rc.longGapWeeks, longGapPct: rc.longGapPct, minPrice: rc.minPrice
+  };
+}
+function rateWebsiteBoxHtml(){
+  const on = !!(data.settings && data.settings.rateCardPublished);
+  const small = 'font-size:0.75rem; color:var(--ink-muted); line-height:1.5; margin:0 2px 10px;';
+  return `<div style="border-top:1px solid var(--line); margin-top:18px; padding-top:14px;">
+    <label style="margin-top:0;">Website estimate tool</label>
+    <p style="${small}">${on
+      ? 'Your windows prices are on your website’s <b>Window cleaning estimate</b>, and saving here keeps it up to date. Visitors can see the prices, but never your gutters, fascias or customers.'
+      : 'Let visitors to your website work out an estimate from these windows prices. Everyone who visits can see them (gutters and fascias are never shown). Nothing goes online until you tap the button.'}</p>
+    ${on
+      ? '<button type="button" class="btn-open" style="width:100%; margin:0 0 6px; font-weight:800;" onclick="rateWebsitePublish()">Save and update the website now</button><button type="button" class="btn-danger-text" onclick="rateWebsiteTakeDown()">Take the estimate tool off my website</button>'
+      : '<button type="button" class="btn-open" style="width:100%; margin:0 0 6px; font-weight:800;" onclick="rateWebsitePublish()">Save and put these prices on my website</button>'}
+  </div>`;
+}
+async function ratePush(cfg, rc){
+  return enqApi(cfg, 'PUT', '/rates', JSON.stringify({ rates: ratePublicPayload(rc) }));
+}
+function rateWebsiteProblemText(r){
+  if(r.status === 404) return 'Your Cloudflare worker needs the newest worker.js first';
+  if(r.status === 403) return 'The website’s service refused this device';
+  if(r.status === 400) return 'Set at least one windows price first';
+  return 'Couldn’t update the website just now — try again';
+}
+// Called after a save when the prices are already on the website; says so if it could not update.
+async function rateWebsiteSync(rc, savedMsg){
+  const cfg = enqCfg(); if(!cfg) return;
+  try{
+    if(!rateCardHasRates(rc)){ await enqApi(cfg, 'DELETE', '/rates'); toast(`${savedMsg}. With no prices set, the estimate tool has come off the website`); return; }
+    const r = await ratePush(cfg, rc);
+    if(!r.ok) toast(`Saved here, but the website wasn’t updated: ${rateWebsiteProblemText(r)}`);
+  }catch(e){
+    toast(navigator.onLine === false ? OFFLINE_MSG : 'Saved here, but the website couldn’t be updated just now — open My rates and tap Update');
+  }
+}
+async function rateWebsitePublish(){
+  const cfg = enqCfg();
+  if(!cfg){ toast('Set up website enquiries first (Sales → Enquiries)'); return; }
+  const { rc, problems } = rateCardRead();
+  if(problems.length){ toast(problems[0]); return; }
+  if(!rateCardHasRates(rc)){ toast('Set at least one windows price first'); return; }
+  data.settings = data.settings || {};
+  data.settings.rateCard = rc;
+  saveData();
+  try{
+    const r = await ratePush(cfg, rc);
+    if(!r.ok){ toast(rateWebsiteProblemText(r)); return; }
+    data.settings.rateCardPublished = true;
+    saveData();
+    closeSheet();
+    render();
+    toast('My rates saved — the estimate tool shows on your website within a minute or two');
+  }catch(e){
+    toast(navigator.onLine === false ? OFFLINE_MSG : 'Couldn’t update the website just now — try again');
+  }
+}
+function rateWebsiteTakeDown(){
+  appConfirm('Take the window cleaning estimate off your website? Your rates in the app are not changed.', {
+    title: 'Take it off the website', confirmLabel: 'Take it off', danger: true,
+    onConfirm: async () => {
+      const cfg = enqCfg(); if(!cfg) return;
+      try{
+        const r = await enqApi(cfg, 'DELETE', '/rates');
+        if(r.ok || r.status === 404){
+          data.settings.rateCardPublished = false; saveData();
+          if(document.getElementById('rc_bands')) openRateCard();
+          toast('Taken off — it can take a minute or two to disappear');
+        } else toast(rateWebsiteProblemText(r));
+      }catch(e){ toast(navigator.onLine === false ? OFFLINE_MSG : 'Couldn’t take it off just now — try again'); }
+    }
+  });
+}
+
+/* ----- the rate card price for an existing customer (used by Reports > Price review due) -----
+   What My rates would charge this customer for a regular clean at the way they are cleaned now (their property type, bedrooms, fronts only,
+   add-ons and how often). Returns { ok:true, price } or { ok:false, why } where why is a short reason it can't be worked out. */
+function rateForCustomer(rc, c){
+  if(!rc || !rateCardHasRates(rc)) return { ok: false, why: 'No rates set' };
+  if(!c.propertyType) return { ok: false, why: 'No property type' };
+  const q = rateCardQuote(rc, {
+    propertyType: c.propertyType, bedrooms: c.bedrooms, frontsOnly: !!c.frontsOnly,
+    addOnConservatory: !!c.addOnConservatory, addOnExtension: !!c.addOnExtension, addOnGarageDoor: !!c.addOnGarageDoor,
+    weeks: Number(c.frequencyWeeks) || 4
+  });
+  if(!q.ok) return { ok: false, why: { type: 'No property type', noBand: 'No rate for this property', bedrooms: 'No bedrooms recorded', noRate: 'No price set' }[q.reason] || 'No rate' };
+  return { ok: true, price: q.price, missing: q.missing };
 }

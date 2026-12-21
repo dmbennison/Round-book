@@ -565,6 +565,19 @@ function priceReviewCandidates(){
   return listed;
 }
 
+// The "From my rates" cell for one customer on the price review: the rate card price, and how it compares with the suggested price
+// (or, when there is no suggestion, with what they pay now). sub wraps small grey text under a figure. Returns { price, html }.
+function priceReviewRateCell(rc, c, sug, sub){
+  const r = rateForCustomer(rc, c);
+  if(!r.ok) return { price: null, html: '–' + sub(escapeHtml(r.why)) };
+  const base = sug.suggested != null ? sug.suggested : Number(c.price || 0);
+  const diff = Math.round((r.price - base) * 100) / 100;
+  const vs = sug.suggested != null ? 'suggested' : 'now';
+  const note = diff === 0 ? `Same as ${vs}` : (diff > 0 ? `${money(diff)} above ${vs}` : `${money(-diff)} below ${vs}`);
+  const miss = r.missing && r.missing.length ? sub('No price set for ' + escapeHtml(r.missing.join(', ').toLowerCase())) : '';
+  return { price: r.price, html: `<b>${money(r.price)}</b>${sub(note)}${miss}` };
+}
+
 function printPriceReview(){
   // Who is on the report: 12+ months since their last price increase (counting to their next clean), and/or priced more than 15%
   // below the average for their round and property type (the same >15% as the "💷 Low" badge, so the two always agree).
@@ -580,12 +593,17 @@ function printPriceReview(){
   const roundNames = Object.keys(rounds).sort((a,b)=>a.localeCompare(b));
   const sub = t => `<br><span style="color:#66798A; font-size:11px;">${t}</span>`;
   let grandNow = 0, grandNew = 0, anyFallback = false;
+  // My rates (Marketing > Pricing): when prices are set, each row also shows what they would give for that customer, beside the suggested price.
+  const rc = rateCardGet(), showRates = rateCardHasRates(rc);
+  let grandRate = 0, grandRateN = 0;
   let body = '';
   roundNames.forEach((rn, idx)=>{
     const items = rounds[rn].sort((a,b)=> (b.sug.rise - a.sug.rise) || String(a.c.address||'').localeCompare(String(b.c.address||'')));
-    let nowTotal = 0, newTotal = 0;
+    let nowTotal = 0, newTotal = 0, rateTotal = 0, rateN = 0;
     const rows = items.map(x=>{
       const c = x.c, sug = x.sug;
+      const rate = showRates ? priceReviewRateCell(rc, c, sug, sub) : null;
+      if(rate && rate.price != null){ rateTotal += rate.price; rateN++; }
       nowTotal += Number(c.price||0);
       newTotal += sug.suggested == null ? Number(c.price||0) : sug.suggested;
       const reasons = [];
@@ -604,16 +622,16 @@ function printPriceReview(){
         <td>${escapeHtml(c.propertyType || 'Not recorded')}${sub(priceReviewFreqLabel(c))}</td>
         <td style="text-align:right;">${money(c.price)}${c.frontsOnly ? sub(`Fronts only · ${money(x.ownPerHouse)} per house`) : ''}</td>
         <td style="text-align:right;">${avgCell}</td>
-        <td style="text-align:right;">${sugCell}</td>
+        <td style="text-align:right;">${sugCell}</td>${rate ? `\n        <td style="text-align:right;">${rate.html}</td>` : ''}
       </tr>`;
     }).join('');
-    grandNow += nowTotal; grandNew += newTotal;
+    grandNow += nowTotal; grandNew += newTotal; grandRate += rateTotal; grandRateN += rateN;
     body += `<div class="rpt-round-title${idx>0?' rpt-page-break':''}">${escapeHtml(rn)}</div>
-      <div style="font-size:12px; color:#66798A; margin:-2px 0 8px;">${items.length} customer${items.length===1?'':'s'} · now ${money(nowTotal)} per clean → ${money(newTotal)} suggested (+${money(newTotal - nowTotal)})</div>
-      <table class="rpt-table"><thead><tr><th>Customer</th><th>Property</th><th style="text-align:right;">Now</th><th style="text-align:right;">Average per house<br>(this round, this type)</th><th style="text-align:right;">Suggested</th></tr></thead><tbody>${rows}</tbody></table>`;
+      <div style="font-size:12px; color:#66798A; margin:-2px 0 8px;">${items.length} customer${items.length===1?'':'s'} · now ${money(nowTotal)} per clean → ${money(newTotal)} suggested (+${money(newTotal - nowTotal)})${showRates && rateN ? ` · my rates ${money(rateTotal)} ${rateN === items.length ? '' : ' for the ' + rateN + ' with a rate'}` : ''}</div>
+      <table class="rpt-table"><thead><tr><th>Customer</th><th>Property</th><th style="text-align:right;">Now</th><th style="text-align:right;">Average per house<br>(this round, this type)</th><th style="text-align:right;">Suggested</th>${showRates ? '<th style="text-align:right;">From my rates<br>(for comparison)</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`;
   });
-  body += `<div class="rpt-total" style="border-top:2px solid #10344C; padding-top:10px; margin-top:14px; font-size:15px;">All rounds: ${money(grandNow)} per clean now → ${money(grandNew)} suggested (+${money(grandNew - grandNow)})</div>
-    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">Suggested prices: priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half). Houses cleaned every ${PRICE_REVIEW_LONG_GAP_WEEKS} weeks or less often are suggested at ${Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100)}% above the average (if that is higher than the rule above).${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
+  body += `<div class="rpt-total" style="border-top:2px solid #10344C; padding-top:10px; margin-top:14px; font-size:15px;">All rounds: ${money(grandNow)} per clean now → ${money(grandNew)} suggested (+${money(grandNew - grandNow)})${showRates && grandRateN ? `<br><span style="font-size:12px; font-weight:600;">My rates would give ${money(grandRate)} for the ${grandRateN} customer${grandRateN === 1 ? '' : 's'} with a rate</span>` : ''}</div>
+    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">Suggested prices: priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half). Houses cleaned every ${PRICE_REVIEW_LONG_GAP_WEEKS} weeks or less often are suggested at ${Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100)}% above the average (if that is higher than the rule above).${showRates ? '<br>From my rates: what your My rates prices (Marketing &gt; Pricing) would charge for that customer’s property type, bedrooms, fronts only, add-ons and how often they are cleaned. It is only a comparison, and the Suggested price is the one Price rises fills in. “–” means a rate could not be worked out, with the reason.' : ''}${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
   runPrint('Price Review Due, by Round', body, false, false, null);
 }
 
