@@ -1137,6 +1137,12 @@ async function runSelfTests(){
     eq('property text', enqPropertyText(e), 'Semi-detached · 3 bedrooms · Conservatory');
     eq('property text: studio, one bedroom, no conservatory, 6 or more', [enqPropertyText({ propertyType: 'Flat', bedrooms: 'Studio', conservatory: 'No' }), enqPropertyText({ bedrooms: '1' }), enqPropertyText({ bedrooms: '6+' }), enqPropertyText({})], ['Flat · Studio · No conservatory', '1 bedroom', '6+ bedrooms', '']);
     eq('goes into a new customer or quote: the type the app has, the bedrooms and the conservatory add-on', [enqPropertyPrefill(e), enqPropertyPrefill({ propertyType: 'Other', conservatory: 'No' })], [{ propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true }, { propertyType: '', bedrooms: '', addOnConservatory: false }]);
+    const e2 = enqClean({ name: 'A', propertyType: 'Detached', bedrooms: '4', conservatory: 'No', frontsOnly: 'Yes', extension: 'Yes', garageDoor: 'Yes', frequency: '8' }, 'i9', 1);
+    eq('read: front windows only, extension, garage door and how often', [e2.frontsOnly, e2.extension, e2.garageDoor, e2.frequency], ['Yes', 'Yes', 'Yes', '8']);
+    eq('read: odd values for those are dropped', (() => { const o = enqClean({ frontsOnly: 'maybe', extension: 1, garageDoor: '<b>', frequency: '5' }, 'i8', 1); return [o.frontsOnly, o.extension, o.garageDoor, o.frequency]; })(), ['', '', '', '']);
+    eq('read: how often can arrive as a number', enqClean({ frequency: 12 }, 'i7', 1).frequency, '12');
+    eq('property text shows the extras and how often', enqPropertyText(e2), 'Detached · 4 bedrooms · No conservatory · Extension · Garage door · Front windows only · Every 8 weeks');
+    eq('they carry into a new customer or quote (front windows only, extension, garage door, every 8 weeks)', enqPropertyPrefill(e2), { propertyType: 'Detached', bedrooms: '4', addOnConservatory: false, frontsOnly: true, addOnExtension: true, addOnGarageDoor: true, frequencyWeeks: 8 });
     const notes = enqNotes(e);
     yes('notes carry the postcode, property and bedrooms', notes.includes('Postcode NE34 6XX') && notes.includes('Semi-detached · 3 bedrooms · Conservatory'));
     yes('the card shows postcode and property, as plain text', (() => { const c = enquiryCardHtml(Object.assign({}, e, { name: '<b>x</b>' })); return c.includes('NE34 6XX') && c.includes('3 bedrooms') && !c.includes('<b>x</b>'); })());

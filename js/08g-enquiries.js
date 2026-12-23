@@ -125,6 +125,11 @@ function enqClean(o, id, at){
     propertyType: ENQ_PROPERTY_TYPES.indexOf(str(o.propertyType, 20)) !== -1 ? str(o.propertyType, 20) : '',
     bedrooms: ENQ_BEDROOMS.indexOf(str(o.bedrooms, 4)) !== -1 ? str(o.bedrooms, 4) : '',
     conservatory: str(o.conservatory, 3) === 'Yes' ? 'Yes' : (str(o.conservatory, 3) === 'No' ? 'No' : ''),
+    // The rest of what the website form asks (the same questions as its estimate tool): front windows only, extension, garage door (Yes / No) and how often (4, 8 or 12 weeks)
+    frontsOnly: str(o.frontsOnly, 3) === 'Yes' ? 'Yes' : (str(o.frontsOnly, 3) === 'No' ? 'No' : ''),
+    extension: str(o.extension, 3) === 'Yes' ? 'Yes' : (str(o.extension, 3) === 'No' ? 'No' : ''),
+    garageDoor: str(o.garageDoor, 3) === 'Yes' ? 'Yes' : (str(o.garageDoor, 3) === 'No' ? 'No' : ''),
+    frequency: ['4', '8', '12'].indexOf(str(String(o.frequency == null ? '' : o.frequency), 2)) !== -1 ? str(String(o.frequency), 2) : '',
     // Where the visitor came from, added by the website (lead tracking): the page they landed on, a rough source, and an optional ?utm_source tag
     lp: str(o.lp, 60).toLowerCase().replace(/[^a-z0-9-]/g, ''), ref: str(o.ref, 20).toLowerCase().replace(/[^a-z0-9_-]/g, ''), utm: str(o.utm, 30).toLowerCase().replace(/[^a-z0-9_-]/g, '') };
 }
@@ -480,11 +485,18 @@ function enqTime(ms){
 // "Semi-detached · 3 bedrooms · Conservatory" (or "No conservatory"); empty when the enquiry says nothing about the property.
 function enqPropertyText(e){
   const beds = e.bedrooms ? (e.bedrooms === 'Studio' ? 'Studio' : e.bedrooms === '1' ? '1 bedroom' : e.bedrooms + ' bedrooms') : '';
-  return [e.propertyType, beds, e.conservatory === 'Yes' ? 'Conservatory' : (e.conservatory === 'No' ? 'No conservatory' : '')].filter(Boolean).join(' · ');
+  return [e.propertyType, beds, e.conservatory === 'Yes' ? 'Conservatory' : (e.conservatory === 'No' ? 'No conservatory' : ''),
+    e.extension === 'Yes' ? 'Extension' : '', e.garageDoor === 'Yes' ? 'Garage door' : '', e.frontsOnly === 'Yes' ? 'Front windows only' : '',
+    e.frequency ? 'Every ' + e.frequency + ' weeks' : ''].filter(Boolean).join(' · ');
 }
-// What carries into a new customer or quote: the property type (when it is one the app has), the bedrooms and the conservatory add-on.
+// What carries into a new customer or quote: the property type (when it is one the app has), the bedrooms, the add-ons they ticked (conservatory, extension, garage door), front windows only and how often.
 function enqPropertyPrefill(e){
-  return { propertyType: PROPERTY_TYPES.indexOf(e.propertyType) !== -1 ? e.propertyType : '', bedrooms: e.bedrooms || '', addOnConservatory: e.conservatory === 'Yes' };
+  const p = { propertyType: PROPERTY_TYPES.indexOf(e.propertyType) !== -1 ? e.propertyType : '', bedrooms: e.bedrooms || '', addOnConservatory: e.conservatory === 'Yes' };
+  if(e.frontsOnly === 'Yes') p.frontsOnly = true;
+  if(e.extension === 'Yes') p.addOnExtension = true;
+  if(e.garageDoor === 'Yes') p.addOnGarageDoor = true;
+  if(e.frequency) p.frequencyWeeks = Number(e.frequency);
+  return p;
 }
 function enqAreaText(e){ return e.area === 'Other' ? (e.areaOther ? 'Other: ' + e.areaOther : 'Other area') : e.area; }
 function renderEnquiries(main){
