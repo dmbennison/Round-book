@@ -557,7 +557,7 @@ function openCustomerInfoBox(id){
     const months = daysBetween(lastReview, today) / 30.4375;
     const whole = Math.floor(months);
     const text = whole < 1 ? 'Under a month' : `${whole} month${whole===1?'':'s'}`;
-    reviewHtml = `<span style="${months>=12?'color:var(--red);':''}">${text}</span><div class="ib-sub">since ${fmtDate(lastReview)}</div>`;
+    reviewHtml = `<span style="${months>=12?'color:var(--red);':''}">${text}</span><div class="ib-sub">since ${fmtDate(lastReview)}</div>${c.priceReviewDue ? `<div class="ib-sub" style="color:var(--amber, #B45309);">⚑ review again ${fmtDate(c.priceReviewDue)} (last rise was short of my rates)</div>` : ''}`;
   }
   let payHtml = '<span style="color:var(--ink-muted);">Not enough history</span>';
   if(pay){

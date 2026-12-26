@@ -542,8 +542,34 @@ function priceReviewSuggestion(price, ownPerHouse, benchmark, weeks, weight){
   return { lower, rate, suggested, rise: suggested - price, longGap };
 }
 
+// ---- bringing prices in line with My rates ----
+// When My rates (Marketing > Pricing) has a price for a customer, that is what they are suggested, but never more than £3 more than they
+// pay now. Anyone the £3 cap stops short of their My rates price is flagged "Review again in 6 months": once their rise has taken effect
+// they come back onto this list 6 months later (c.priceReviewDue), even though it is not yet 12 months since the last rise. Anyone already
+// at or above their My rates price is suggested nothing. A customer My rates can't price (no rate for their type, no bedrooms...) keeps
+// the percentage rule above.
+const PRICE_REVIEW_MAX_RISE = 3;
+const PRICE_REVIEW_RECHECK_MONTHS = 6;
+// ratePrice: what My rates would charge them (rateForCustomer). Returns null when there is nothing to go by.
+function priceReviewRateSuggestion(price, ratePrice){
+  price = Number(price) || 0;
+  if(price <= 0 || ratePrice == null) return null;
+  if(ratePrice <= price) return { byRate: true, ratePrice, suggested: null, rise: 0, capped: false, review6: false, atRate: true };
+  const cap = Math.round((price + PRICE_REVIEW_MAX_RISE) * 100) / 100, capped = ratePrice > cap;
+  const suggested = capped ? cap : ratePrice;
+  return { byRate: true, ratePrice, suggested, rise: Math.round((suggested - price) * 100) / 100, capped, review6: capped, atRate: false };
+}
+// The same day n months on (31 Aug + 6 months is 28 Feb, never a day that doesn't exist).
+function addMonthsISO(iso, n){
+  const d = isoToDate(iso), day = d.getDate();
+  d.setDate(1); d.setMonth(d.getMonth() + n);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return localISO(d);
+}
+
 // Who is due a price review, with each one's suggested price. Customers whose rise is already scheduled are left out.
 function priceReviewCandidates(){
+  const rc = rateCardGet(), haveRates = rateCardHasRates(rc);
   const listed = [];
   statCustomers().forEach(c=>{
     if(c.paused) return; // a paused customer is never in the price review, however long since their last increase
@@ -558,9 +584,16 @@ function priceReviewCandidates(){
     const bench = info ? info.avg : null;
     const ownPerHouse = Number(c.price||0) / houseWeight(c);
     const low = bench != null && bench > 0 && ownPerHouse < bench * 0.85;
-    if(!due && !low) return;
-    const sug = priceReviewSuggestion(c.price, ownPerHouse, bench, priceReviewWeeks(c), houseWeight(c));
-    listed.push({ c, weeks: priceReviewWeeks(c), due, low, info, bench, ownPerHouse, sug, roundName: c.round || 'Unassigned' });
+    // flagged for a second look 6 months after a rise that stopped short of My rates
+    const recheck = !!(c.priceReviewDue && c.priceReviewDue <= (nextDueISO(c) || todayISO()));
+    if(!due && !low && !recheck) return;
+    let sug = priceReviewSuggestion(c.price, ownPerHouse, bench, priceReviewWeeks(c), houseWeight(c));
+    if(haveRates){
+      const r = rateForCustomer(rc, c), rs = r.ok ? priceReviewRateSuggestion(c.price, r.price) : null;
+      if(rs) sug = Object.assign({ lower: sug.lower, rate: sug.rate, longGap: false }, rs);
+    }
+    if(recheck && !due && !low && sug.suggested == null) return; // they have caught up with My rates since: nothing to review
+    listed.push({ c, weeks: priceReviewWeeks(c), due, low, recheck, info, bench, ownPerHouse, sug, roundName: c.round || 'Unassigned' });
   });
   return listed;
 }
@@ -608,6 +641,7 @@ function printPriceReview(){
       newTotal += sug.suggested == null ? Number(c.price||0) : sug.suggested;
       const reasons = [];
       if(x.due) reasons.push(`12+ months since last increase (${fmtDate(x.due.lastIncrease)}), next clean ${fmtDate(x.due.target)}`);
+      if(x.recheck) reasons.push(`6-month review: the last rise stopped short of my rates (review date ${fmtDate(c.priceReviewDue)})`);
       if(x.low) reasons.push('Priced below average');
       let avgCell = '–';
       if(x.bench != null){
@@ -615,7 +649,9 @@ function printPriceReview(){
         if(x.info.scope === 'all') anyFallback = true;
         avgCell = `${money(x.bench)}${x.info.scope === 'all' ? ' †' : ''}${sub(pct === 0 ? 'Level' : (pct < 0 ? `${Math.abs(pct)}% below` : `${pct}% above`))}`;
       }
-      const sugCell = sug.suggested == null ? '–'
+      const sugCell = sug.byRate && sug.suggested == null ? '–' + sub('Already at or above my rates')
+        : sug.byRate ? `<b>${money(sug.suggested)}</b>${sub(sug.capped ? `+${money(sug.rise)} (the most in one go) · my rates ${money(sug.ratePrice)}` : `+${money(sug.rise)} · to my rates`)}${sug.review6 ? '<div style="font-size:10px; font-weight:700; color:#B45309; margin-top:2px;">⚑ Review again in 6 months</div>' : ''}`
+        : sug.suggested == null ? '–'
         : `<b>${money(sug.suggested)}</b>${sub(`+${money(sug.rise)} · ${sug.longGap ? Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100) + '% above avg' : Math.round(sug.rate * 100) + '%'}`)}`;
       return `<tr>
         <td>${escapeHtml(c.address||'')}${c.name?`<br><span style="color:#66798A">${escapeHtml(c.name)}</span>`:''}${c.accountNumber?`<br><span style="color:#66798A">Acct #${escapeHtml(c.accountNumber)}</span>`:''}${sub(escapeHtml(reasons.join(' · ')))}</td>
@@ -631,7 +667,7 @@ function printPriceReview(){
       <table class="rpt-table"><thead><tr><th>Customer</th><th>Property</th><th style="text-align:right;">Now</th><th style="text-align:right;">Average per house<br>(this round, this type)</th><th style="text-align:right;">Suggested</th>${showRates ? '<th style="text-align:right;">From my rates<br>(for comparison)</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`;
   });
   body += `<div class="rpt-total" style="border-top:2px solid #10344C; padding-top:10px; margin-top:14px; font-size:15px;">All rounds: ${money(grandNow)} per clean now → ${money(grandNew)} suggested (+${money(grandNew - grandNow)})${showRates && grandRateN ? `<br><span style="font-size:12px; font-weight:600;">My rates would give ${money(grandRate)} for the ${grandRateN} customer${grandRateN === 1 ? '' : 's'} with a rate</span>` : ''}</div>
-    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">Suggested prices: priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half). Houses cleaned every ${PRICE_REVIEW_LONG_GAP_WEEKS} weeks or less often are suggested at ${Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100)}% above the average (if that is higher than the rule above).${showRates ? '<br>From my rates: what your My rates prices (Marketing &gt; Pricing) would charge for that customer’s property type, bedrooms, fronts only, add-ons and how often they are cleaned. It is only a comparison, and the Suggested price is the one Price rises fills in. “–” means a rate could not be worked out, with the reason.' : ''}${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
+    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">${showRates ? `Suggested prices: where my rates has a price for the customer, that is the suggestion, but never more than ${money(PRICE_REVIEW_MAX_RISE)} above what they pay now. If the ${money(PRICE_REVIEW_MAX_RISE)} limit stops it short of my rates it is marked ⚑ <b>Review again in ${PRICE_REVIEW_RECHECK_MONTHS} months</b>: ${PRICE_REVIEW_RECHECK_MONTHS} months after that rise takes effect they come back onto this list. Someone already at or above my rates is suggested nothing. Customers my rates can’t price (see the dash in the last column) use the percentage rule: ` : 'Suggested prices: '}priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half). Houses cleaned every ${PRICE_REVIEW_LONG_GAP_WEEKS} weeks or less often are suggested at ${Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100)}% above the average (if that is higher than the rule above).${showRates ? '<br>From my rates: what your My rates prices (Marketing &gt; Pricing) would charge for that customer’s property type, bedrooms, fronts only, add-ons and how often they are cleaned. It is the full my rates price, so where the ${money(PRICE_REVIEW_MAX_RISE)} limit applies it is higher than the Suggested price, which is the one Price rises fills in. “–” means a rate could not be worked out, with the reason.' : ''}${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
   runPrint('Price Review Due, by Round', body, false, false, null);
 }
 
@@ -738,6 +774,8 @@ function priceRisesApplyDue(){
     if(!last || last.date !== p.from || last.price !== c.price) c.priceHistory.push({ date: p.from, price: c.price });
     c.priceRises = c.priceRises || [];
     if(!c.priceRises.some(r => r.batch === p.batch && r.from === p.from)) c.priceRises.push({ batch: p.batch, from: p.from, oldPrice: p.oldPrice != null ? p.oldPrice : oldPrice, newPrice: c.price });
+    // short of My rates: back on the price review 6 months after it starts; otherwise any earlier flag is done with
+    if(p.review) c.priceReviewDue = addMonthsISO(p.from, PRICE_REVIEW_RECHECK_MONTHS); else delete c.priceReviewDue;
     delete c.pendingPrice;
     n++;
   });
@@ -756,11 +794,11 @@ function openPriceRises(){
   const roundNames = Object.keys(byRound).sort((a, b) => a.localeCompare(b));
   const rowStyle = 'display:flex; align-items:center; gap:10px; padding:9px 10px; margin-bottom:6px; border-radius:10px; background:var(--bg);';
   const list = roundNames.map(rn => `<div class="section-label" style="margin:10px 2px 6px;">${escapeHtml(rn)}</div>` + byRound[rn].map(x => {
-    const c = x.c, why = [x.due ? '12+ months' : '', x.low ? 'below average' : ''].filter(Boolean).join(' · ');
+    const c = x.c, why = [x.due ? '12+ months' : '', x.recheck ? '6-month review' : '', x.low ? 'below average' : '', x.sug.byRate ? (x.sug.atRate ? 'at or above my rates' : (x.sug.capped ? `my rates ${money(x.sug.ratePrice)} · ⚑ review in 6 months` : 'to my rates')) : ''].filter(Boolean).join(' · ');
     return `<label style="${rowStyle} cursor:pointer;">
       <input type="checkbox" ${prState.sel[c.id] ? 'checked' : ''} onchange="prToggle('${c.id}', this.checked)" style="width:1.2rem; height:1.2rem; flex:none;">
       <span style="flex:1; min-width:0; font-size:0.8125rem;"><b>${escapeHtml(c.address || c.name || 'Customer')}</b>${c.name && c.address ? ' · ' + escapeHtml(c.name) : ''}<br><span style="color:var(--ink-muted); font-size:0.75rem;">Now ${money(c.price)} · ${x.weeks >= PRICE_REVIEW_LONG_GAP_WEEKS ? '<b>' + escapeHtml(priceReviewFreqLabel(c)) + '</b>' : escapeHtml(priceReviewFreqLabel(c))} · ${escapeHtml(why)} · ${escapeHtml(priceReviewRuleLabel(x.sug))}</span></span>
-      <input type="number" value="${prState.price[c.id]}" min="0" step="0.5" oninput="prSetPrice('${c.id}', this.value)" onclick="event.stopPropagation()" aria-label="New price" style="width:4.6rem; flex:none; text-align:right; margin:0;">
+      <input type="number" value="${prState.price[c.id] == null ? '' : prState.price[c.id]}" min="0" step="0.5" oninput="prSetPrice('${c.id}', this.value)" onclick="event.stopPropagation()" aria-label="New price" style="width:4.6rem; flex:none; text-align:right; margin:0;">
     </label>`;
   }).join('')).join('');
   const sched = (data.customers || []).filter(c => c.pendingPrice).sort((a, b) => (a.pendingPrice.from || '').localeCompare(b.pendingPrice.from || '') || String(a.address || '').localeCompare(String(b.address || '')));
@@ -817,18 +855,21 @@ function prSchedule(){
   const from = (document.getElementById('pr_from') || {}).value || prState.from, today = todayISO();
   if(!from || from < today){ toast('Choose a start date from today onwards'); return; }
   const picked = priceReviewCandidates().filter(x => prState.sel[x.c.id]);
-  const items = picked.map(x => ({ c: x.c, price: parseFloat(prState.price[x.c.id]) })).filter(i => i.price > 0 && i.price > Number(i.c.price));
+  // review: the new price is still short of what My rates would charge them, so they come back for a look 6 months after it starts
+  const items = picked.map(x => ({ c: x.c, price: parseFloat(prState.price[x.c.id]), review: x.sug.ratePrice != null && parseFloat(prState.price[x.c.id]) < x.sug.ratePrice })).filter(i => i.price > 0 && i.price > Number(i.c.price));
   if(!items.length){ toast(picked.length ? 'The new prices need to be higher than what they pay now' : 'Tick at least one customer'); return; }
   const skipped = picked.length - items.length;
   const batch = { id: 'pr' + Date.now().toString(36), at: today, from, members: [] };
   items.forEach(i => {
     i.c.pendingPrice = { price: i.price, from, batch: batch.id, oldPrice: i.c.price };
+    if(i.review) i.c.pendingPrice.review = true;
     batch.members.push({ id: i.c.id, name: i.c.name || '', address: i.c.address || '', round: i.c.round || 'Unassigned', oldPrice: i.c.price, newPrice: i.price });
   });
   data.settings.priceRiseBatches = (data.settings.priceRiseBatches || []).concat([batch]).slice(-24);
   prState.sel = {}; prState.price = {};
   saveData();
-  toast(`${items.length} price rise${items.length === 1 ? '' : 's'} scheduled for ${prDateLong(from)}` + (skipped ? ` (${skipped} skipped: not higher than now)` : ''));
+  const reviews = items.filter(i => i.review).length;
+  toast(`${items.length} price rise${items.length === 1 ? '' : 's'} scheduled for ${prDateLong(from)}` + (reviews ? ` (${reviews} to review again in ${PRICE_REVIEW_RECHECK_MONTHS} months)` : '') + (skipped ? ` (${skipped} skipped: not higher than now)` : ''));
   openPriceRises();
 }
 function prCancel(id){

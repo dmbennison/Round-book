@@ -1123,6 +1123,14 @@ async function runSelfTests(){
     eq('the same as the suggested price', priceReviewRateCell(rc, { price: 12, propertyType: 'Bungalow' }, { suggested: 14 }, sub).html, '<b>£14</b>|Same as suggested');
     eq('no suggestion (no price): compared with what they pay now', priceReviewRateCell(rc, { price: 10, propertyType: 'Bungalow' }, { suggested: null }, sub).html, '<b>£14</b>|£4 above now');
     eq('a rate that can’t be worked out shows a dash and the reason, and adds nothing to the totals', [priceReviewRateCell(rc, { price: 10, propertyType: '' }, { suggested: 11 }, sub).price, priceReviewRateCell(rc, { price: 10, propertyType: '' }, { suggested: 11 }, sub).html], [null, '–|No property type']);
+    const s = (price, rate) => priceReviewRateSuggestion(price, rate);
+    eq('a rise that reaches my rates within £3 is suggested as it is, not flagged', [s(12, 14).suggested, s(12, 14).rise, s(12, 14).review6], [14, 2, false]);
+    eq('exactly £3 away still reaches it', [s(12, 15).suggested, s(12, 15).review6], [15, false]);
+    eq('more than £3 away: the rise stops at £3 and is flagged for a review in 6 months', [s(12, 18).suggested, s(12, 18).rise, s(12, 18).capped, s(12, 18).review6, s(12, 18).ratePrice], [15, 3, true, true, 18]);
+    eq('pence are kept: £12.50 with my rates at £20 → £15.50', s(12.5, 20).suggested, 15.5);
+    eq('already at or above my rates: nothing suggested, nothing flagged', [s(15, 15).suggested, s(16, 15).suggested, s(16, 15).atRate, s(16, 15).review6], [null, null, true, false]);
+    eq('no price or no rate: nothing to go by', [s(0, 15), s(12, null)], [null, null]);
+    eq('6 months on from a date', [addMonthsISO('2027-01-15', 6), addMonthsISO('2026-08-31', 6), addMonthsISO('2026-12-31', 6), addMonthsISO('2027-03-31', 6)], ['2027-07-15', '2027-02-28', '2027-06-30', '2027-09-30']);
     const pub = ratePublicPayload(rc);
     eq('published: only bands with a windows price, and only type, bedrooms and the windows price', pub.bands, [{ type: 'Semi-detached', minBeds: 2, maxBeds: 3, windows: 15 }, { type: 'Semi-detached', minBeds: 4, maxBeds: null, windows: 20 }, { type: 'Bungalow', minBeds: null, maxBeds: null, windows: 14 }]);
     yes('published: gutters and fascias are never included', !JSON.stringify(pub).includes('gutters') && !JSON.stringify(pub).includes('fascias'));
