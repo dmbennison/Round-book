@@ -4,6 +4,17 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.394
+  - Suggested price rises now follow My rates. Where My rates has a price for a customer (their property type, bedrooms, fronts only,
+    add-ons and how often they are cleaned), that price is the suggestion on Reports > Price review due and in Price rises, but never more
+    than £3 above what they pay now. If the £3 limit stops a customer short of their My rates price they are flagged "Review again in 6
+    months": once the rise has taken effect they come back onto the Price review list 6 months later (and Price rises), even though it
+    is not yet 12 months since the last rise, and their customer screen shows the review date. Someone already at or above their My rates
+    price is suggested nothing. A customer My rates can't price (no rate for their type, no bedrooms recorded...) keeps the percentage
+    rule as before, and so does everyone while My rates is empty. You can still change any price in Price rises; if what you schedule is
+    below their My rates price they are flagged for the 6-month review too. The "From my rates" column stays, showing the full My rates
+    price. User guide updated
+
 Version 1.393
   - Website enquiry form and estimate tool now ask the same things in the same order: type of property, bedrooms, how often (every 4, 8
     or 12 weeks) and "Anything extra?" (front windows only, conservatory, extension, garage door). Enquiries carry the new answers: the
