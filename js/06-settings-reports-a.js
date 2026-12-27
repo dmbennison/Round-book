@@ -1295,6 +1295,7 @@ function openReports(anchor){
       {label: 'Monthly schedule', run: () => printSchedule()},
       '-',
       {label: 'Price review due', run: () => printPriceReview()},
+      {label: 'Gap to my rates', run: () => printRateGap()},
       {label: 'Price rise results', run: () => printPriceRiseResults()},
       {label: 'Lead sources', run: () => printLeadSources()},
       {label: 'Upsell opportunities', run: () => printUpsellOpportunities()},
@@ -1335,6 +1336,10 @@ function openReports(anchor){
     <button class="backup-btn" onclick="printPriceReview()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
       <div><div class="t1">Price review due</div><div class="t2">By round: 12+ months since last price increase, or priced below the round's average for their property type, with a suggested new price. To apply them, use Price rises in Marketing</div></div>
+    </button>
+    <button class="backup-btn" onclick="printRateGap()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>
+      <div><div class="t1">Gap to my rates</div><div class="t2">How far each customer is below your My rates prices, grouped by size of gap and round, with how many rises it takes to catch up</div></div>
     </button>
     <button class="backup-btn" onclick="printPriceRiseResults()">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>

@@ -1123,7 +1123,26 @@ async function runSelfTests(){
     eq('the same as the suggested price', priceReviewRateCell(rc, { price: 12, propertyType: 'Bungalow' }, { suggested: 14 }, sub).html, '<b>£14</b>|Same as suggested');
     eq('no suggestion (no price): compared with what they pay now', priceReviewRateCell(rc, { price: 10, propertyType: 'Bungalow' }, { suggested: null }, sub).html, '<b>£14</b>|£4 above now');
     eq('a rate that can’t be worked out shows a dash and the reason, and adds nothing to the totals', [priceReviewRateCell(rc, { price: 10, propertyType: '' }, { suggested: 11 }, sub).price, priceReviewRateCell(rc, { price: 10, propertyType: '' }, { suggested: 11 }, sub).html], [null, '–|No property type']);
-    const s = (price, rate) => priceReviewRateSuggestion(price, rate);
+    const s = (price, rate) => priceReviewRateSuggestion(price, rate, { pounds: 3, pct: 0 });
+    const sp = (price, rate) => priceReviewRateSuggestion(price, rate, { pounds: 3, pct: 15 });
+    eq('with a 15% limit as well, the smaller wins: £12 can rise £1.50 (15% is £1.80, in 50ps), £20 can rise £3', [sp(12, 20).suggested, sp(20, 30).suggested], [13.5, 23]);
+    eq('with a 15% limit a rise within it still reaches my rates and isn’t flagged', [sp(12, 13).suggested, sp(12, 13).review6, sp(12, 14).review6], [13, false, true]);
+    eq('limits default to £3 and 15% and read what Price rises saved', (() => { const keep = data.settings.priceRiseLimits; data.settings.priceRiseLimits = undefined; const a = priceRiseLimits(); data.settings.priceRiseLimits = { pounds: 2, pct: 0 }; const b = priceRiseLimits(); data.settings.priceRiseLimits = keep; return [a, b]; })(), [{ pounds: 3, pct: 15 }, { pounds: 2, pct: 0 }]);
+    eq('the most a price can rise is never under 50p', [priceReviewMaxRise(2, { pounds: 3, pct: 15 }), priceReviewMaxRise(100, { pounds: 3, pct: 15 }), priceReviewMaxRise(100, { pounds: 5, pct: 0 })], [0.5, 3, 5]);
+    eq('rises to reach my rates at £3 a time: already there 0, £10 → £22 takes 4, £10 → £12 takes 1', [rateGapSteps(20, 20, { pounds: 3, pct: 0 }), rateGapSteps(10, 22, { pounds: 3, pct: 0 }), rateGapSteps(10, 12, { pounds: 3, pct: 0 })], [0, 4, 1]);
+    const gapCust = [
+      { id: 'g1', address: '1 A', round: 'N', price: 14, propertyType: 'Bungalow' },                           // rate 14: at
+      { id: 'g2', address: '2 A', round: 'N', price: 12, propertyType: 'Bungalow' },                           // gap 2
+      { id: 'g3', address: '3 A', round: 'S', price: 9, propertyType: 'Semi-detached', bedrooms: '3' },       // rate 15: gap 6
+      { id: 'g4', address: '4 A', round: 'S', price: 5, propertyType: 'Detached', bedrooms: '4' },            // no band
+      { id: 'g5', address: '5 A', round: 'S', price: 0, propertyType: 'Bungalow' },                            // no price
+      { id: 'g6', address: '6 A', round: 'S', price: 10, propertyType: 'Bungalow', paused: true }               // paused: left out
+    ];
+    const gd = rateGapData(gapCust, rc, { pounds: 3, pct: 0 });
+    eq('gap report groups: at, ≤3, 3–6, 6–10, over', gd.buckets.map(b => b.items.map(x => x.c.id)), [['g1'], ['g2'], ['g3'], [], []]);
+    eq('gap report: what can’t be compared and why, paused left out', gd.unpriced.map(u => [u.c.id, u.why]), [['g4', 'No rate for this property'], ['g5', 'No price set']]);
+    eq('gap report totals', [gd.totals.n, gd.totals.below, gd.totals.now, gd.totals.rate, gd.totals.gapSum], [3, 2, 35, 43, 8]);
+    eq('gap per customer: £, % and rises to get there', gd.buckets[2].items.map(x => [x.gap, x.pct, x.steps]), [[6, 67, 2]]);
     eq('a rise that reaches my rates within £3 is suggested as it is, not flagged', [s(12, 14).suggested, s(12, 14).rise, s(12, 14).review6], [14, 2, false]);
     eq('exactly £3 away still reaches it', [s(12, 15).suggested, s(12, 15).review6], [15, false]);
     eq('more than £3 away: the rise stops at £3 and is flagged for a review in 6 months', [s(12, 18).suggested, s(12, 18).rise, s(12, 18).capped, s(12, 18).review6, s(12, 18).ratePrice], [15, 3, true, true, 18]);
@@ -1131,6 +1150,14 @@ async function runSelfTests(){
     eq('already at or above my rates: nothing suggested, nothing flagged', [s(15, 15).suggested, s(16, 15).suggested, s(16, 15).atRate, s(16, 15).review6], [null, null, true, false]);
     eq('no price or no rate: nothing to go by', [s(0, 15), s(12, null)], [null, null]);
     eq('6 months on from a date', [addMonthsISO('2027-01-15', 6), addMonthsISO('2026-08-31', 6), addMonthsISO('2026-12-31', 6), addMonthsISO('2027-03-31', 6)], ['2027-07-15', '2027-02-28', '2027-06-30', '2027-09-30']);
+    const lc = { name: 'Bob Smith', price: 20, address: '1 High St', pendingPrice: { price: 23, oldPrice: 20, from: '2027-02-01', review: true }, priceHistory: [{ date: '2022-03-10', price: 20 }] };
+    const lp = priceRiseLetterParts(lc);
+    yes('letter: greeting by first name, old and new price and start date in bold', lp.greeting === 'Dear Bob,' && lp.paragraphs[1].includes('<b>£20</b>') && lp.paragraphs[1].includes('<b>£23</b>') && lp.paragraphs[1].includes('<b>1 February 2027</b>'));
+    yes('letter: says how long the price has been the same, and that the rise is in stages', lp.paragraphs[2].includes('stayed the same since March 2022') && lp.paragraphs[2].includes('in stages'));
+    const lp2 = priceRiseLetterParts({ name: '', price: 20, pendingPrice: { price: 23, oldPrice: 20, from: '2027-02-01' }, priceHistory: [] });
+    yes('letter: no name, no price history and not staged: plain greeting and neither sentence', lp2.greeting === 'Dear customer,' && !lp2.paragraphs.join(' ').includes('stayed the same') && !lp2.paragraphs.join(' ').includes('stages'));
+    yes('letter: no leftover brackets and nothing from the customer can add HTML', !lp.paragraphs.join('').includes('{') && priceRiseLetterParts({ name: '<img src=x>', price: 1, pendingPrice: { price: 2, from: '2027-02-01' } }).greeting === 'Dear &lt;img,');
+    yes('text: the default notice now gives the reason', DEFAULT_PRICE_RISE_TEMPLATE.includes('fuel, insurance and equipment'));
     const pub = ratePublicPayload(rc);
     eq('published: only bands with a windows price, and only type, bedrooms and the windows price', pub.bands, [{ type: 'Semi-detached', minBeds: 2, maxBeds: 3, windows: 15 }, { type: 'Semi-detached', minBeds: 4, maxBeds: null, windows: 20 }, { type: 'Bungalow', minBeds: null, maxBeds: null, windows: 14 }]);
     yes('published: gutters and fascias are never included', !JSON.stringify(pub).includes('gutters') && !JSON.stringify(pub).includes('fascias'));

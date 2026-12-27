@@ -543,19 +543,36 @@ function priceReviewSuggestion(price, ownPerHouse, benchmark, weeks, weight){
 }
 
 // ---- bringing prices in line with My rates ----
-// When My rates (Marketing > Pricing) has a price for a customer, that is what they are suggested, but never more than £3 more than they
-// pay now. Anyone the £3 cap stops short of their My rates price is flagged "Review again in 6 months": once their rise has taken effect
+// When My rates (Marketing > Pricing) has a price for a customer, that is what they are suggested, but never more than £3 (or 15% of their
+// price, if that is less; both can be changed in Price rises) more than they pay now. Anyone the cap stops short of their My rates price is flagged "Review again in 6 months": once their rise has taken effect
 // they come back onto this list 6 months later (c.priceReviewDue), even though it is not yet 12 months since the last rise. Anyone already
 // at or above their My rates price is suggested nothing. A customer My rates can't price (no rate for their type, no bedrooms...) keeps
 // the percentage rule above.
-const PRICE_REVIEW_MAX_RISE = 3;
+const PRICE_REVIEW_MAX_RISE = 3;       // pounds: the usual biggest rise in one go (can be changed in Price rises)
+const PRICE_REVIEW_MAX_RISE_PCT = 15;  // and no more than this % of their price, whichever is smaller (0 turns the % limit off)
 const PRICE_REVIEW_RECHECK_MONTHS = 6;
+function priceRiseLimits(){
+  const s = (data.settings && data.settings.priceRiseLimits) || {};
+  const pounds = Number(s.pounds), pct = s.pct == null || s.pct === '' ? NaN : Number(s.pct);
+  return { pounds: pounds > 0 ? pounds : PRICE_REVIEW_MAX_RISE, pct: pct >= 0 ? pct : PRICE_REVIEW_MAX_RISE_PCT };
+}
+// The most this price may go up in one go: the pound limit, or the % limit if that is smaller, in whole 50ps and never under 50p.
+function priceReviewMaxRise(price, limits){
+  limits = limits || priceRiseLimits();
+  let max = limits.pounds;
+  if(limits.pct > 0) max = Math.min(max, Number(price) * limits.pct / 100);
+  return Math.max(0.5, Math.floor(max * 2 + 1e-9) / 2);
+}
+function priceRiseLimitsText(limits){
+  limits = limits || priceRiseLimits();
+  return limits.pct > 0 ? `${money(limits.pounds)} or ${limits.pct}% of their price, whichever is smaller` : money(limits.pounds);
+}
 // ratePrice: what My rates would charge them (rateForCustomer). Returns null when there is nothing to go by.
-function priceReviewRateSuggestion(price, ratePrice){
+function priceReviewRateSuggestion(price, ratePrice, limits){
   price = Number(price) || 0;
   if(price <= 0 || ratePrice == null) return null;
   if(ratePrice <= price) return { byRate: true, ratePrice, suggested: null, rise: 0, capped: false, review6: false, atRate: true };
-  const cap = Math.round((price + PRICE_REVIEW_MAX_RISE) * 100) / 100, capped = ratePrice > cap;
+  const cap = Math.round((price + priceReviewMaxRise(price, limits)) * 100) / 100, capped = ratePrice > cap;
   const suggested = capped ? cap : ratePrice;
   return { byRate: true, ratePrice, suggested, rise: Math.round((suggested - price) * 100) / 100, capped, review6: capped, atRate: false };
 }
@@ -667,8 +684,117 @@ function printPriceReview(){
       <table class="rpt-table"><thead><tr><th>Customer</th><th>Property</th><th style="text-align:right;">Now</th><th style="text-align:right;">Average per house<br>(this round, this type)</th><th style="text-align:right;">Suggested</th>${showRates ? '<th style="text-align:right;">From my rates<br>(for comparison)</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`;
   });
   body += `<div class="rpt-total" style="border-top:2px solid #10344C; padding-top:10px; margin-top:14px; font-size:15px;">All rounds: ${money(grandNow)} per clean now → ${money(grandNew)} suggested (+${money(grandNew - grandNow)})${showRates && grandRateN ? `<br><span style="font-size:12px; font-weight:600;">My rates would give ${money(grandRate)} for the ${grandRateN} customer${grandRateN === 1 ? '' : 's'} with a rate</span>` : ''}</div>
-    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">${showRates ? `Suggested prices: where my rates has a price for the customer, that is the suggestion, but never more than ${money(PRICE_REVIEW_MAX_RISE)} above what they pay now. If the ${money(PRICE_REVIEW_MAX_RISE)} limit stops it short of my rates it is marked ⚑ <b>Review again in ${PRICE_REVIEW_RECHECK_MONTHS} months</b>: ${PRICE_REVIEW_RECHECK_MONTHS} months after that rise takes effect they come back onto this list. Someone already at or above my rates is suggested nothing. Customers my rates can’t price (see the dash in the last column) use the percentage rule: ` : 'Suggested prices: '}priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half). Houses cleaned every ${PRICE_REVIEW_LONG_GAP_WEEKS} weeks or less often are suggested at ${Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100)}% above the average (if that is higher than the rule above).${showRates ? '<br>From my rates: what your My rates prices (Marketing &gt; Pricing) would charge for that customer’s property type, bedrooms, fronts only, add-ons and how often they are cleaned. It is the full my rates price, so where the ${money(PRICE_REVIEW_MAX_RISE)} limit applies it is higher than the Suggested price, which is the one Price rises fills in. “–” means a rate could not be worked out, with the reason.' : ''}${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
+    <div style="font-size:11px; color:#66798A; margin-top:8px; line-height:1.5;">${showRates ? `Suggested prices: where my rates has a price for the customer, that is the suggestion, but never more than ${priceRiseLimitsText()} above what they pay now. If that limit stops it short of my rates it is marked ⚑ <b>Review again in ${PRICE_REVIEW_RECHECK_MONTHS} months</b>: ${PRICE_REVIEW_RECHECK_MONTHS} months after that rise takes effect they come back onto this list. Someone already at or above my rates is suggested nothing. Customers my rates can’t price (see the dash in the last column) use the percentage rule: ` : 'Suggested prices: '}priced more than ${Math.round((1 - PRICE_REVIEW_ABOUT) * 100)}% below the average for their round and property type → add ${Math.round(PRICE_REVIEW_RAISE_LOWER * 100)}%; about average or above → add ${Math.round(PRICE_REVIEW_RAISE_ABOUT * 100)}%. Each is then rounded up to the next whole pound. Averages are per house (a fronts-only customer counts as half). Houses cleaned every ${PRICE_REVIEW_LONG_GAP_WEEKS} weeks or less often are suggested at ${Math.round(PRICE_REVIEW_LONG_GAP_ABOVE_AVERAGE * 100)}% above the average (if that is higher than the rule above).${showRates ? '<br>From my rates: what your My rates prices (Marketing &gt; Pricing) would charge for that customer’s property type, bedrooms, fronts only, add-ons and how often they are cleaned. It is the full my rates price, so where the limit applies it is higher than the Suggested price, which is the one Price rises fills in. “–” means a rate could not be worked out, with the reason.' : ''}${anyFallback ? '<br>† Fewer than 4 customers of that property type in the round, so the average for that type across all rounds is used.' : ''}</div>`;
   runPrint('Price Review Due, by Round', body, false, false, null);
+}
+
+// ---- Gap to my rates ----
+// How far each customer is from what My rates would charge them, grouped by size of gap, so a catch-up can be planned before anything is
+// scheduled. Pure calculation (rateGapData) first so it can be tested, then the printed report.
+const RATE_GAP_MAX_STEPS = 12;
+// How many rises, at the current limits, it takes to get from price up to ratePrice (null if it can't be worked out).
+function rateGapSteps(price, ratePrice, limits){
+  let p = Number(price) || 0, n = 0;
+  if(p <= 0) return null;
+  while(p < ratePrice && n < RATE_GAP_MAX_STEPS){
+    const s = priceReviewRateSuggestion(p, ratePrice, limits);
+    if(!s || s.suggested == null || s.suggested <= p) break;
+    p = s.suggested; n++;
+  }
+  return p >= ratePrice ? n : null;
+}
+// The group edges in pounds below My rates: within one rise, within two, up to £10 (or three rises if that is more), then beyond.
+function rateGapEdges(limits){
+  const m = (limits || priceRiseLimits()).pounds;
+  return [m, 2 * m, 2 * m < 10 ? 10 : 3 * m];
+}
+function rateGapData(customers, rc, limits){
+  limits = limits || priceRiseLimits();
+  const e = rateGapEdges(limits);
+  const buckets = [
+    { key: 'at', label: 'At or above my rates', short: 'At/above', items: [] },
+    { key: 'g1', label: `Up to ${money(e[0])} below`, short: `≤${money(e[0])}`, items: [] },
+    { key: 'g2', label: `${money(e[0])} to ${money(e[1])} below`, short: `${money(e[0])}–${money(e[1])}`, items: [] },
+    { key: 'g3', label: `${money(e[1])} to ${money(e[2])} below`, short: `${money(e[1])}–${money(e[2])}`, items: [] },
+    { key: 'g4', label: `More than ${money(e[2])} below`, short: `>${money(e[2])}`, items: [] }
+  ];
+  const unpriced = [];
+  (customers || []).forEach(c => {
+    if(c.paused) return;
+    const price = Number(c.price) || 0, round = c.round || 'Unassigned';
+    if(price <= 0){ unpriced.push({ c, round, why: 'No price set' }); return; }
+    const r = rateForCustomer(rc, c);
+    if(!r.ok){ unpriced.push({ c, round, why: r.why }); return; }
+    const gap = Math.round((r.price - price) * 100) / 100;
+    const b = gap <= 0 ? 0 : gap <= e[0] ? 1 : gap <= e[1] ? 2 : gap <= e[2] ? 3 : 4;
+    buckets[b].items.push({ c, round, price, rate: r.price, gap, pct: Math.round(gap / price * 100), steps: gap > 0 ? rateGapSteps(price, r.price, limits) : 0 });
+  });
+  buckets.forEach(b => b.items.sort((x, y) => (y.gap - x.gap) || String(x.c.address || '').localeCompare(String(y.c.address || ''), undefined, { numeric: true })));
+  const all = buckets.reduce((a, b) => a.concat(b.items), []);
+  const sum = f => Math.round(all.reduce((s, x) => s + f(x), 0) * 100) / 100;
+  return { buckets, unpriced, limits, edges: e,
+    totals: { n: all.length, now: sum(x => x.price), rate: sum(x => x.rate), below: all.filter(x => x.gap > 0).length, gapSum: sum(x => Math.max(0, x.gap)) } };
+}
+
+function printRateGap(){
+  const rc = rateCardGet();
+  if(!rateCardHasRates(rc)){ toast('Set your prices in My rates first (Marketing → Pricing)'); return; }
+  const d = rateGapData(statCustomers(), rc);
+  const sub = t => t ? `<div style="font-size:10px; color:#66798A;">${t}</div>` : '';
+  const R = 'text-align:right;';
+  const t0 = d.totals, pctOf = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+  const stepsText = items => {
+    const s = items.map(x => x.steps).filter(x => x != null);
+    if(!s.length) return '–';
+    const lo = Math.min.apply(null, s), hi = Math.max.apply(null, s);
+    return (lo === hi ? String(lo) : lo + '–' + hi) + (s.length < items.length ? '+' : '');
+  };
+  let body = `<div class="rpt-round-title" style="margin-top:0;">Gap to my rates</div>
+    <div style="font-size:12px; color:#66798A; margin:-2px 0 10px; line-height:1.5;">${t0.n} customer${t0.n === 1 ? '' : 's'} compared (paused customers left out). ${t0.below} ${t0.below === 1 ? 'is' : 'are'} below my rates. Bringing ${t0.below === 1 ? 'them' : 'them'} up to my rates would add ${money(t0.gapSum)} per clean, on top of the ${money(t0.now)} that all ${t0.n} pay now (${t0.now ? '+' + Math.round(t0.gapSum / t0.now * 100) : 0}%).${d.unpriced.length ? ` ${d.unpriced.length} can’t be compared (see the end).` : ''}</div>
+    <table class="rpt-table"><thead><tr><th>How far below my rates</th><th style="${R}">Customers</th><th style="${R}">Share</th><th style="${R}">Pay now<br>(per clean)</th><th style="${R}">At my rates</th><th style="${R}">Gap</th><th style="${R}">Rises to get there<br>(at the current limits)</th></tr></thead><tbody>`;
+  d.buckets.forEach(b => {
+    const now = Math.round(b.items.reduce((s, x) => s + x.price, 0) * 100) / 100, rate = Math.round(b.items.reduce((s, x) => s + x.rate, 0) * 100) / 100;
+    body += `<tr><td><b>${escapeHtml(b.label)}</b></td><td style="${R}">${b.items.length}</td><td style="${R}">${pctOf(b.items.length, t0.n)}</td><td style="${R}">${b.items.length ? money(now) : '–'}</td><td style="${R}">${b.items.length ? money(rate) : '–'}</td><td style="${R}">${b.items.length && b.key !== 'at' ? '+' + money(Math.round((rate - now) * 100) / 100) : '–'}</td><td style="${R}">${b.key === 'at' ? '–' : stepsText(b.items)}</td></tr>`;
+  });
+  body += `</tbody></table>
+    <div style="font-size:11px; color:#66798A; margin-top:6px; line-height:1.5;">Rises to get there: how many price rises it takes if each is the most the limit allows (${escapeHtml(priceRiseLimitsText(d.limits))}), one about every 6 months once flagged. You can change the limit in Price rises.</div>`;
+
+  // by round
+  const rounds = {};
+  d.buckets.forEach((b, bi) => b.items.forEach(x => { const r = rounds[x.round] = rounds[x.round] || { c: [0, 0, 0, 0, 0], np: 0, gap: 0 }; r.c[bi]++; r.gap += Math.max(0, x.gap); }));
+  d.unpriced.forEach(u => { (rounds[u.round] = rounds[u.round] || { c: [0, 0, 0, 0, 0], np: 0, gap: 0 }).np++; });
+  const rn = Object.keys(rounds).sort((a, b) => a.localeCompare(b));
+  body += `<div style="font-size:13px; font-weight:800; margin:16px 0 4px;">By round</div>
+    <table class="rpt-table"><thead><tr><th>Round</th>${d.buckets.map(b => `<th style="${R}">${escapeHtml(b.short)}</th>`).join('')}<th style="${R}">Can’t compare</th><th style="${R}">Total</th><th style="${R}">Gap per round</th></tr></thead><tbody>${rn.map(k => {
+      const r = rounds[k], tot = r.c.reduce((a, b) => a + b, 0) + r.np;
+      return `<tr><td>${escapeHtml(k)}</td>${r.c.map(n => `<td style="${R}">${n || '–'}</td>`).join('')}<td style="${R}">${r.np || '–'}</td><td style="${R}"><b>${tot}</b></td><td style="${R}">${r.gap ? '+' + money(Math.round(r.gap * 100) / 100) : '–'}</td></tr>`;
+    }).join('')}</tbody></table>
+    <div style="font-size:11px; color:#66798A; margin-top:6px;">“Gap per round” is how much more each round would take per clean if everyone below my rates were at my rates.</div>`;
+
+  // each group, biggest gap first (the 'at or above' group is only counted)
+  let firstList = true;
+  d.buckets.slice(1).forEach(b => {
+    if(!b.items.length) return;
+    const first = firstList; firstList = false;
+    body += `<div class="rpt-round-title${first ? ' rpt-page-break' : ''}" style="margin-top:${first ? '0' : '18px'};">${escapeHtml(b.label)} · ${b.items.length}</div>`;
+    if(b.key === 'g4') body += `<div style="font-size:12px; color:#66798A; margin:-2px 0 6px; line-height:1.5;">The furthest from my rates. You may want to speak to these customers yourself rather than send a notice, and to accept that a few may choose to go.</div>`;
+    body += `<table class="rpt-table"><thead><tr><th>Customer</th><th>Round</th><th>Property</th><th style="${R}">Now</th><th style="${R}">My rates</th><th style="${R}">Gap</th><th style="${R}">Rises</th></tr></thead><tbody>${b.items.map(x => `<tr>
+      <td>${escapeHtml(x.c.address || '')}${x.c.name ? `<br><span style="color:#66798A">${escapeHtml(x.c.name)}</span>` : ''}</td>
+      <td>${escapeHtml(x.round)}</td>
+      <td>${escapeHtml(x.c.propertyType || '')}${sub(escapeHtml(priceReviewFreqLabel(x.c)) + (x.c.frontsOnly ? ' · fronts only' : ''))}</td>
+      <td style="${R}">${money(x.price)}</td><td style="${R}">${money(x.rate)}</td>
+      <td style="${R}"><b>+${money(x.gap)}</b>${sub(x.pct + '%')}</td><td style="${R}">${x.steps == null ? '–' : x.steps}</td></tr>`).join('')}</tbody></table>`;
+  });
+
+  if(d.unpriced.length){
+    const byWhy = {};
+    d.unpriced.forEach(u => { (byWhy[u.why] = byWhy[u.why] || []).push(u); });
+    body += `<div class="rpt-round-title rpt-page-break">Can’t be compared · ${d.unpriced.length}</div>
+      <div style="font-size:12px; color:#66798A; margin:-2px 0 6px; line-height:1.5;">My rates can’t work out a price for these customers. Fill in what is missing on the customer (or add the rate in My rates) and they will show in the groups above.</div>
+      ${Object.keys(byWhy).sort((a, b) => byWhy[b].length - byWhy[a].length).map(why => `<div style="font-size:13px; font-weight:800; margin:10px 0 4px;">${escapeHtml(why)} · ${byWhy[why].length}</div>
+      <table class="rpt-table"><thead><tr><th>Customer</th><th>Round</th><th>Property</th><th style="${R}">Now</th></tr></thead><tbody>${byWhy[why].sort((a, b) => String(a.c.address || '').localeCompare(String(b.c.address || ''), undefined, { numeric: true })).map(u => `<tr><td>${escapeHtml(u.c.address || '')}${u.c.name ? `<br><span style="color:#66798A">${escapeHtml(u.c.name)}</span>` : ''}</td><td>${escapeHtml(u.round)}</td><td>${escapeHtml(u.c.propertyType || 'Not recorded')}${u.c.bedrooms ? sub(escapeHtml(String(u.c.bedrooms)) + ' bed') : ''}</td><td style="${R}">${Number(u.c.price) ? money(u.c.price) : '–'}</td></tr>`).join('')}</tbody></table>`).join('')}`;
+  }
+  runPrint('Gap to my rates', body, false, false, null);
 }
 
 // Lead sources: where customers come from. Pure calculation first (so it can be tested), then the printed report.
@@ -738,7 +864,19 @@ function printLeadSources(){
    new price is applied by priceRisesApplyDue() (price + price history, so they drop off the 12-month list), and a record is kept in
    c.priceRises. Each batch is also remembered in settings.priceRiseBatches with who was in it and what they paid before, so
    Reports > Price rise results can show who stayed, paused or left, even for a customer who has since been removed. */
-const DEFAULT_PRICE_RISE_TEMPLATE = "Hi {name}, just letting you know that from {date} the price of your clean will change from {old} to {new}. Thank you for your continued custom, it's much appreciated. {yourname} {company}";
+const DEFAULT_PRICE_RISE_TEMPLATE = "Hi {name}, just letting you know that from {date} the price of your clean will change from {old} to {new}. Costs like fuel, insurance and equipment have gone up, so I need to adjust my prices. Thank you for your continued custom, it's much appreciated. {yourname} {company}";
+// The printable letter (one per customer, from Price rises > Scheduled). Blank lines start a new paragraph. Use {name}, {old}, {new}, {date},
+// {yourname}, {company}, {held} (a sentence that says how long their price has been the same, left out if it is under a year) and {steps}
+// (a sentence about the rise being in stages, only for customers whose rise stops short of My rates).
+const DEFAULT_PRICE_RISE_LETTER = `I am writing to let you know about a change to the price of your window cleaning.
+
+From {date}, the price of your clean will change from {old} to {new}.
+
+{held}Like every business, my costs have risen. Fuel, insurance, vehicle running costs, equipment and materials have all gone up, and I now need to adjust my prices so that I can keep providing the reliable, quality service you expect. {steps}
+
+I appreciate that nobody likes a price rise, and I have kept it as small as I reasonably can. If you would like to talk about your service, or have any questions, please do get in touch.
+
+Thank you for your custom. It is very much appreciated.`;
 const PRICE_RISE_NOTICE_DAYS = 28;
 let prState = null; // {from, sel:{id:true}, price:{id:number}}
 
@@ -760,6 +898,51 @@ function priceRiseText(c){
     .replace(/\{company\}/g, (data.settings && data.settings.companyName) || '')
     .replace(/[ \t]{2,}/g, ' ').trim();
 }
+function priceRiseLetterTemplate(){ return (data.settings && data.settings.priceRiseLetter) || DEFAULT_PRICE_RISE_LETTER; }
+function letterDateLong(iso){ const d = isoToDate(iso); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); }
+// The letter for one customer with a scheduled rise: { greeting, paragraphs: [html, ...] } (figures in bold; everything else escaped).
+function priceRiseLetterParts(c){
+  const p = c.pendingPrice || {}, today = todayISO();
+  const firstName = c.name ? c.name.trim().split(' ')[0] : '';
+  const last = getLastPriceIncreaseDate(c);
+  const held = last && daysBetween(last, today) >= 365
+    ? `Your price has stayed the same since ${isoToDate(last).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}, and I have held it for as long as I reasonably could. ` : '';
+  const steps = p.review ? 'To keep the change manageable, I am bringing your price up in stages rather than all at once. ' : '';
+  const b = s => `<b>${escapeHtml(s)}</b>`;
+  const paragraphs = escapeHtml(priceRiseLetterTemplate()).split(/\n\s*\n/).map(par => par
+    .replace(/\{name\}/g, escapeHtml(firstName || 'there'))
+    .replace(/\{old\}/g, b(money(p.oldPrice != null ? p.oldPrice : c.price)))
+    .replace(/\{new\}/g, b(money(p.price)))
+    .replace(/\{date\}/g, b(letterDateLong(p.from)))
+    .replace(/\{held\}/g, escapeHtml(held))
+    .replace(/\{steps\}/g, escapeHtml(steps))
+    .replace(/\{yourname\}/g, escapeHtml((data.settings && data.settings.yourName) || ''))
+    .replace(/\{company\}/g, escapeHtml((data.settings && data.settings.companyName) || ''))
+    .replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').trim().replace(/\n/g, '<br>')).filter(Boolean);
+  return { greeting: firstName ? `Dear ${escapeHtml(firstName)},` : 'Dear customer,', paragraphs };
+}
+// Letters for these customers (ids), or for everyone with a scheduled rise, one per page, in round and address order.
+function prPrintLetters(ids){
+  const list = (data.customers || []).filter(c => c.pendingPrice && (!ids || ids.indexOf(c.id) !== -1))
+    .sort((a, b) => String(a.round || '').localeCompare(String(b.round || '')) || String(a.address || '').localeCompare(String(b.address || ''), undefined, { numeric: true }));
+  if(!list.length){ toast('No scheduled price rises to write letters for'); return; }
+  const yourName = (data.settings && data.settings.yourName) || '', company = (data.settings && data.settings.companyName) || '';
+  const today = letterDateLong(todayISO());
+  const body = list.map((c, i) => {
+    const lp = priceRiseLetterParts(c);
+    const head = invoiceLetterheadHtml() || '<div class="inv-letterhead" style="height:1px;"></div>';
+    const addr = [c.name ? escapeHtml(c.name) : '', ...String(c.address || '').split(/\n|,\s*/).map(s => escapeHtml(s.trim()))].filter(Boolean).join('<br>');
+    return (i ? head.replace('class="inv-letterhead"', 'class="inv-letterhead rpt-page-break"') : head)
+      + `<div style="text-align:right; font-size:13px; margin:0 0 18px;">${escapeHtml(today)}</div>`
+      + `<div style="font-size:13px; line-height:1.5; margin:0 0 18px;">${addr}</div>`
+      + `<div style="font-size:13px; margin:0 0 12px;">${lp.greeting}</div>`
+      + lp.paragraphs.map(par => `<div style="font-size:13px; line-height:1.6; margin:0 0 11px;">${par}</div>`).join('')
+      + `<div style="font-size:13px; line-height:1.6; margin:18px 0 0;">Yours sincerely,</div>`
+      + `<div style="font-size:13px; line-height:1.6; margin:34px 0 0;">${escapeHtml(yourName)}${yourName && company ? '<br>' : ''}${escapeHtml(company)}</div>`;
+  }).join('');
+  runPrint(list.length === 1 ? 'Price rise letter — ' + (list[0].address || list[0].name || '') : `Price rise letters (${list.length})`, body, true, true, () => openPriceRises(), list.length === 1 ? list[0].phone : '');
+}
+
 // Turns every scheduled rise whose start date has come into the customer's actual price. Safe to run again and on any device.
 function priceRisesApplyDue(){
   const today = todayISO();
@@ -802,7 +985,8 @@ function openPriceRises(){
     </label>`;
   }).join('')).join('');
   const sched = (data.customers || []).filter(c => c.pendingPrice).sort((a, b) => (a.pendingPrice.from || '').localeCompare(b.pendingPrice.from || '') || String(a.address || '').localeCompare(String(b.address || '')));
-  const schedHtml = sched.length ? `<div class="section-label" style="margin:16px 2px 6px;">Scheduled (${sched.length})</div>` + sched.map(c => {
+  const schedHtml = sched.length ? `<div class="section-label" style="margin:16px 2px 6px;">Scheduled (${sched.length})</div>
+    <button class="btn-open" style="width:100%; margin:0 0 8px;" onclick="prPrintLetters()">Print letters for all ${sched.length} scheduled</button>` + sched.map(c => {
     const p = c.pendingPrice;
     const btn = 'padding:8px 12px; flex:1; width:auto; min-width:0; white-space:nowrap; margin:0;';
     return `<div style="${rowStyle} flex-direction:column; align-items:stretch; gap:8px;">
@@ -811,6 +995,7 @@ function openPriceRises(){
         <button class="btn-open" style="${btn}" onclick="prSendNotice('${c.id}')" ${c.phone ? '' : 'disabled'}>${c.phone ? (p.noticeAt ? 'Resend notice' : 'Send notice') : 'No phone number'}</button>
         <button class="btn-open" style="${btn}" onclick="prCancel('${c.id}')">Cancel rise</button>
       </div>
+      <button class="btn-open" style="${btn} width:100%; flex:none;" onclick="prPrintLetters(['${c.id}'])">Print letter</button>
     </div>`;
   }).join('') : '';
   const picked = cands.filter(x => prState.sel[x.c.id]).length;
@@ -820,6 +1005,14 @@ function openPriceRises(){
       <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
     </div>
     <p style="color:var(--ink-muted); font-size:0.8125rem; line-height:1.45; margin:0 2px 10px;">Tick who to raise (the same customers as <b>Price review due</b>, with the suggested price filled in; change any of them). Their prices are <b>scheduled</b> for the start date and only change on that day. Send each a notice text before then.</p>
+    <details style="margin:0 0 10px;"><summary style="font-weight:800; font-size:0.8125rem; cursor:pointer;">Biggest rise in one go: ${escapeHtml(priceRiseLimitsText())}</summary>
+      <p style="color:var(--ink-muted); font-size:0.75rem; line-height:1.45; margin:6px 2px;">The suggested price follows My rates but never goes up by more than the £ amount, or this % of their price if that is less. Anyone it leaves short of My rates is flagged to be reviewed again in ${PRICE_REVIEW_RECHECK_MONTHS} months. Leave the % at 0 for no % limit.</p>
+      <div style="display:flex; gap:8px; align-items:flex-end;">
+        <div style="flex:1;"><label style="margin-top:0;">Most in pounds</label><input type="number" id="pr_lim_pounds" value="${priceRiseLimits().pounds}" min="0.5" step="0.5"></div>
+        <div style="flex:1;"><label style="margin-top:0;">Most as a %</label><input type="number" id="pr_lim_pct" value="${priceRiseLimits().pct}" min="0" step="1"></div>
+        <button class="btn-open" style="width:auto; margin:0 0 2px; padding:10px 14px;" onclick="prSaveLimits()">Save</button>
+      </div>
+    </details>
     ${cands.length ? `
     <label style="margin-top:0;">New prices start on</label>
     <input type="date" id="pr_from" value="${prState.from}" min="${today}" onchange="prState.from = this.value">
@@ -831,9 +1024,12 @@ function openPriceRises(){
     <button class="btn-primary" id="pr_go" style="width:100%; margin-top:10px;" onclick="prSchedule()" ${picked ? '' : 'disabled'}>${picked ? `Schedule ${picked} price rise${picked === 1 ? '' : 's'}` : 'Tick customers to schedule'}</button>` : `<div style="padding:12px; border-radius:12px; background:var(--bg); font-size:0.8125rem; margin-bottom:6px;">Nobody is due a price review right now.</div>`}
     ${schedHtml}
     <details style="margin-top:16px;"><summary style="font-weight:800; font-size:0.8125rem; cursor:pointer;">Notice wording</summary>
-      <p style="color:var(--ink-muted); font-size:0.75rem; margin:6px 2px;">Use {name}, {old}, {new}, {date}, {yourname} and {company}.</p>
-      <textarea id="pr_tpl" rows="4">${escapeHtml(priceRiseTemplate())}</textarea>
-      <button class="btn-open" style="margin-top:6px;" onclick="prSaveTemplate()">Save wording</button>
+      <p style="color:var(--ink-muted); font-size:0.75rem; margin:6px 2px;">Text message. Use {name}, {old}, {new}, {date}, {yourname} and {company}.</p>
+      <textarea id="pr_tpl" rows="5">${escapeHtml(priceRiseTemplate())}</textarea>
+      <button class="btn-open" style="margin-top:6px;" onclick="prSaveTemplate()">Save text wording</button>
+      <p style="color:var(--ink-muted); font-size:0.75rem; margin:14px 2px 6px;">Printed letter. A blank line starts a new paragraph. As above, plus {held} (how long their price has stayed the same, left out if under a year) and {steps} (says the rise is in stages, only where it stops short of My rates).</p>
+      <textarea id="pr_letter" rows="12">${escapeHtml(priceRiseLetterTemplate())}</textarea>
+      <button class="btn-open" style="margin-top:6px;" onclick="prSaveLetter()">Save letter wording</button>
     </details>
     <button class="btn-open" style="width:100%; margin-top:16px;" onclick="printPriceRiseResults()">See results of past price rises</button>
   `);
@@ -846,10 +1042,23 @@ function prRefreshButton(){
   if(!b) return;
   b.disabled = !n; b.textContent = n ? `Schedule ${n} price rise${n === 1 ? '' : 's'}` : 'Tick customers to schedule';
 }
+function prSaveLimits(){
+  const pounds = parseFloat((document.getElementById('pr_lim_pounds') || {}).value), pct = parseFloat((document.getElementById('pr_lim_pct') || {}).value);
+  if(!(pounds >= 0.5)){ toast('The most in pounds needs to be at least 50p'); return; }
+  if(isNaN(pct) || pct < 0){ toast('Put 0 in the % box for no % limit'); return; }
+  data.settings.priceRiseLimits = { pounds, pct };
+  prState.price = {}; // suggested prices are worked out again with the new limits
+  saveData(); toast('Limits saved'); openPriceRises();
+}
+function prSaveLetter(){
+  const v = ((document.getElementById('pr_letter') || {}).value || '').trim();
+  data.settings.priceRiseLetter = v && v !== DEFAULT_PRICE_RISE_LETTER ? v : '';
+  saveData(); toast('Letter wording saved');
+}
 function prSaveTemplate(){
   const v = ((document.getElementById('pr_tpl') || {}).value || '').trim();
   data.settings.priceRiseTemplate = v && v !== DEFAULT_PRICE_RISE_TEMPLATE ? v : '';
-  saveData(); toast('Wording saved');
+  saveData(); toast('Text wording saved');
 }
 function prSchedule(){
   const from = (document.getElementById('pr_from') || {}).value || prState.from, today = todayISO();
