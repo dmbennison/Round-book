@@ -4,6 +4,23 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.395
+  - New report: Reports > Gap to my rates. Shows how far every customer is below what My rates would charge them, grouped by the size of
+    the gap (at or above, up to one rise below, two rises, up to £10, more than £10), with how many customers, what they pay now, the
+    gap in pounds and how many rises it takes to catch up at your limits. Also a breakdown by round, a list of each group with the
+    biggest gaps first, and a list of the customers My rates can't price and why (no property type, no bedrooms, no price...) so you
+    can fix their details. Paused customers are left out
+  - Price rises: the biggest rise in one go is now "£3 or 15% of their price, whichever is smaller" (so a £12 customer can go up £1.50,
+    a £20 customer £3), in whole 50ps. Both numbers can be changed in "Biggest rise in one go" at the top of Price rises (put 0 in the
+    % box for no % limit). Anyone the limit stops short of My rates is still flagged for review in 6 months
+  - Price rises: the default text message now gives the reason (fuel, insurance and equipment costs). If you had saved your own wording
+    it is left as it was
+  - Price rises: printable letters. "Print letters for all scheduled" under Scheduled prints one letter per customer with a scheduled
+    rise (in round and address order, one per page, on your letterhead), and each scheduled customer has a "Print letter" button. The
+    letter explains the reason for the rise, says how long their price has stayed the same (if it is a year or more), says when it is
+    being brought up in stages, and gives the old price, new price and start date. The wording can be changed under Notice wording
+  - User guide updated and self-tests added for the limits, the gap report and the letters
+
 Version 1.394
   - Suggested price rises now follow My rates. Where My rates has a price for a customer (their property type, bedrooms, fronts only,
     add-ons and how often they are cleaned), that price is the suggestion on Reports > Price review due and in Price rises, but never more
