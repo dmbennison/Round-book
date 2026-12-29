@@ -1158,6 +1158,11 @@ async function runSelfTests(){
     yes('letter: no name, no price history and not staged: plain greeting and neither sentence', lp2.greeting === 'Dear customer,' && !lp2.paragraphs.join(' ').includes('stayed the same') && !lp2.paragraphs.join(' ').includes('stages'));
     yes('letter: no leftover brackets and nothing from the customer can add HTML', !lp.paragraphs.join('').includes('{') && priceRiseLetterParts({ name: '<img src=x>', price: 1, pendingPrice: { price: 2, from: '2027-02-01' } }).greeting === 'Dear &lt;img,');
     yes('text: the default notice now gives the reason', DEFAULT_PRICE_RISE_TEMPLATE.includes('fuel, insurance and equipment'));
+    const wi = { propertyType: 'Semi-detached', bedrooms: '3', addOnConservatory: true };
+    const sumItems = w => rateCardItems(rc, wi, w).reduce((a, i) => a + i.price, 0);
+    eq('quote lines at 4-weekly and 8-weekly add up to the rate card price for those weeks', [sumItems(4), sumItems(8), rateCardQuote(rc, Object.assign({ weeks: 4 }, wi)).price, rateCardQuote(rc, Object.assign({ weeks: 8 }, wi)).price], [20, 25, 20, 25]);
+    eq('8-weekly quote lines say how often and keep the extras as their own line', rateCardItems(rc, wi, 8).map(i => [i.desc, i.price]), [['Window cleaning (every 8 weeks) — Semi-detached 2–3 bedrooms', 20], ['Conservatory', 5]]);
+    eq('without a frequency the quote lines are as before (one visit, no every-N-weeks uplift)', rateCardItems(rc, wi).map(i => [i.desc, i.price]), [['Window cleaning — Semi-detached 2–3 bedrooms', 15], ['Conservatory', 5]]);
     const pub = ratePublicPayload(rc);
     eq('published: only bands with a windows price, and only type, bedrooms and the windows price', pub.bands, [{ type: 'Semi-detached', minBeds: 2, maxBeds: 3, windows: 15 }, { type: 'Semi-detached', minBeds: 4, maxBeds: null, windows: 20 }, { type: 'Bungalow', minBeds: null, maxBeds: null, windows: 14 }]);
     yes('published: gutters and fascias are never included', !JSON.stringify(pub).includes('gutters') && !JSON.stringify(pub).includes('fascias'));

@@ -127,12 +127,15 @@ function rateCardQuote(rc, input){
   return { ok: true, band, lines, price: Math.round(sub * 100) / 100, missing };
 }
 // The same, as quote / job lines: windows (fronts only and the minimum folded in), then each extra. Not the every-N-weeks percentage: a quote is for one visit.
-function rateCardItems(rc, input){
-  const q = rateCardQuote(rc, Object.assign({}, input, { weeks: 4 }));
+// With weeks (4, 8...) it is the price for a regular clean at that frequency instead: the every-N-weeks percentage is folded into the windows line
+// (so the lines add up to rateCardQuote's price for those weeks) and the line says how often.
+function rateCardItems(rc, input, weeks){
+  const wk = Number(weeks) || 0;
+  const q = rateCardQuote(rc, Object.assign({}, input, { weeks: wk || 4 }));
   if(!q.ok) return [];
-  const keep = q.lines.filter(l => l.kind !== 'gap');
-  const windows = keep.filter(l => l.kind === 'windows' || l.kind === 'fronts' || l.kind === 'min').reduce((s, l) => s + l.amount, 0);
-  const items = [{ desc: 'Window cleaning' + (input && input.frontsOnly ? ' (fronts only)' : '') + ' — ' + q.band.type + (q.band.minBeds != null || q.band.maxBeds != null ? ' ' + rateBandLabel(q.band).split(' · ')[1] : ''), price: Math.round(windows * 100) / 100 }];
+  const keep = q.lines.filter(l => wk || l.kind !== 'gap');
+  const windows = keep.filter(l => l.kind === 'windows' || l.kind === 'fronts' || l.kind === 'min' || l.kind === 'gap').reduce((s, l) => s + l.amount, 0);
+  const items = [{ desc: 'Window cleaning' + (input && input.frontsOnly ? ' (fronts only)' : '') + (wk ? ` (every ${wk} weeks)` : '') + ' — ' + q.band.type + (q.band.minBeds != null || q.band.maxBeds != null ? ' ' + rateBandLabel(q.band).split(' · ')[1] : ''), price: Math.round(windows * 100) / 100 }];
   keep.filter(l => ['conservatory', 'extension', 'garageDoor'].indexOf(l.kind) !== -1).forEach(l => items.push({ desc: l.label, price: l.amount }));
   return items;
 }
@@ -168,22 +171,48 @@ function rateBoxUpdate(prefix){
     box.innerHTML = msg ? `<div style="${small}">💷 ${msg} ${q.reason === 'bedrooms' ? '' : link}</div>` : '';
     return;
   }
-  const parts = q.lines.map(l => `${escapeHtml(l.label)} ${l.amount < 0 ? '−' : (l.kind === 'windows' ? '' : '+')}${money(Math.abs(l.amount))}`).join(' · ');
+  const parts = q.lines.filter(l => l.kind !== 'gap').map(l => `${escapeHtml(l.label)} ${l.amount < 0 ? '−' : (l.kind === 'windows' ? '' : '+')}${money(Math.abs(l.amount))}`).join(' · ');
   const miss = q.missing.length ? `<div style="${small} color:var(--amber);">No price set for ${escapeHtml(q.missing.join(', '))}. ${link}</div>` : '';
   const box2 = 'background:var(--blue-dim); border-radius:12px; padding:10px 12px;';
+  const extra = (label, amt, key) => amt != null ? `<button type="button" class="btn-open" style="width:auto; padding:6px 10px; font-size:0.75rem; font-weight:800;" onclick="rateAddService('${prefix}','${key}')">+ ${label} ${money(amt)}</button>` : '';
+  const both = (w) => rateCardQuote(rc, Object.assign({}, inp, { weeks: w }));
+  const gapNote = (qq, w) => { const g = qq.lines.find(l => l.kind === 'gap'); return g ? ` · includes ${money(g.amount)} (+${rc.longGapPct}%) for cleaning less often` : ''; };
   if(prefix === 'f'){
+    // The price for 4-weekly and for 8-weekly cleans side by side (plus their own frequency when it is something else).
     const cur = parseFloat((document.getElementById('f_price') || {}).value);
-    const same = isFinite(cur) && Math.abs(cur - q.price) < 0.005;
+    const freqs = [4, 8]; if(freqs.indexOf(inp.weeks) === -1) freqs.push(inp.weeks);
+    freqs.sort((a, b) => a - b);
+    const row = w => {
+      const qq = both(w), same = isFinite(cur) && Math.abs(cur - qq.price) < 0.005;
+      return `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:5px 0;">
+        <div><div style="font-weight:800;">Every ${w} weeks: ${money(qq.price)}</div>${gapNote(qq, w) ? `<div style="${small}">${gapNote(qq, w).slice(3)}</div>` : ''}</div>
+        ${same ? `<span style="${small} font-weight:700;">✓ matches</span>` : `<button type="button" class="btn-open" style="width:auto; padding:7px 12px; font-size:0.8125rem; font-weight:800;" onclick="rateUsePrice('f', ${w})">Use ${money(qq.price)}</button>`}
+      </div>`;
+    };
     box.innerHTML = `<div style="${box2}">
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
-        <div style="font-weight:800;">💷 From my rates: ${money(q.price)}</div>
-        ${same ? `<span style="${small} font-weight:700;">✓ matches</span>` : `<button type="button" class="btn-open" style="width:auto; padding:7px 12px; font-size:0.8125rem; font-weight:800;" onclick="rateUsePrice('f')">Use ${money(q.price)}</button>`}
-      </div>
+      <div style="font-weight:800; margin-bottom:2px;">💷 From my rates</div>
+      ${freqs.map(row).join('')}
       <div style="${small} margin-top:3px;">${parts}</div>${miss}
     </div>`;
     return;
   }
-  const extra = (label, amt, key) => amt != null ? `<button type="button" class="btn-open" style="width:auto; padding:6px 10px; font-size:0.75rem; font-weight:800;" onclick="rateAddService('${prefix}','${key}')">+ ${label} ${money(amt)}</button>` : '';
+  if(prefix === 'q'){
+    // A quote: the price at 4-weekly and at 8-weekly, each with its own button to put those lines on the quote.
+    const row = w => {
+      const qq = both(w), total = rateCardItems(rc, inp, w).reduce((s, i) => s + i.price, 0);
+      return `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:5px 0;">
+        <div><div style="font-weight:800;">Every ${w} weeks: ${money(total)}</div>${gapNote(qq, w) ? `<div style="${small}">${gapNote(qq, w).slice(3)}</div>` : ''}</div>
+        <button type="button" class="btn-open" style="width:auto; padding:7px 12px; font-size:0.8125rem; font-weight:800;" onclick="rateAddItems('q', ${w})">Add to quote</button>
+      </div>`;
+    };
+    box.innerHTML = `<div style="${box2}">
+      <div style="font-weight:800; margin-bottom:2px;">💷 From my rates</div>
+      ${row(4)}${row(8)}
+      <div style="${small} margin-top:3px;">${parts}</div>${miss}
+      ${(q.band.gutters != null || q.band.fascias != null) ? `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">${extra('Gutter cleaning', q.band.gutters, 'gutters')}${extra('Fascia cleaning', q.band.fascias, 'fascias')}</div>` : ''}
+    </div>`;
+    return;
+  }
   box.innerHTML = `<div style="${box2}">
     <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
       <div style="font-weight:800;">💷 From my rates: ${money(rateCardItems(rc, inp).reduce((s, i) => s + i.price, 0))}</div>
@@ -196,14 +225,19 @@ function rateBoxUpdate(prefix){
 function rateBoxRefreshAll(){
   document.querySelectorAll('#sheet [id$="_rateBox"]').forEach(el => rateBoxUpdate(el.id.replace(/_rateBox$/, '')));
 }
-function rateUsePrice(prefix){
-  const q = rateCardQuote(rateCardGet(), rateFormInput(prefix));
+// weeks (4 or 8...): the price for that frequency, and the customer's frequency is set to match.
+function rateUsePrice(prefix, weeks){
+  const inp = rateFormInput(prefix);
+  if(weeks) inp.weeks = weeks;
+  const q = rateCardQuote(rateCardGet(), inp);
   const el = document.getElementById(prefix + '_price');
   if(!q.ok || !el) return;
+  const fq = document.getElementById('f_freq');
+  if(weeks && prefix === 'f' && fq){ fq.value = weeks; fq.dispatchEvent(new Event('input', { bubbles: true })); }
   el.value = q.price;
   el.dispatchEvent(new Event('input', { bubbles: true }));
   rateBoxUpdate(prefix);
-  toast(`Price set to ${money(q.price)}`);
+  toast(weeks && prefix === 'f' ? `Price set to ${money(q.price)}, cleaned every ${weeks} weeks` : `Price set to ${money(q.price)}`);
 }
 // Puts a line in a quote / job form's list: into the empty line if there is one, else a new line.
 function rateFillItem(prefix, desc, price){
@@ -217,8 +251,8 @@ function rateFillItem(prefix, desc, price){
   last.querySelector('.q-item-desc').value = desc;
   last.querySelector('.q-item-price').value = price;
 }
-function rateAddItems(prefix){
-  const items = rateCardItems(rateCardGet(), rateFormInput(prefix));
+function rateAddItems(prefix, weeks){
+  const items = rateCardItems(rateCardGet(), rateFormInput(prefix), weeks);
   if(!items.length) return;
   items.forEach(i => rateFillItem(prefix, i.desc, i.price));
   recalcQuoteTotals(prefix);
