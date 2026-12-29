@@ -4,6 +4,13 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.396
+  - The "From my rates" box on a customer and on a quote now shows the price for every 4 weeks and for every 8 weeks side by side (the
+    8-weekly price includes your extra % for cleaning less often, with the amount shown). On a customer, "Use" puts that price in and
+    also sets how often they are cleaned to match; if their frequency is something else (every 6 weeks, say) that price is shown as well.
+    On a quote, each has its own "Add to quote" button and the lines say "(every 4 weeks)" or "(every 8 weeks)". Jobs are unchanged
+    (one visit). User guide updated and tests added
+
 Version 1.395
   - New report: Reports > Gap to my rates. Shows how far every customer is below what My rates would charge them, grouped by the size of
     the gap (at or above, up to one rise below, two rises, up to £10, more than £10), with how many customers, what they pay now, the
