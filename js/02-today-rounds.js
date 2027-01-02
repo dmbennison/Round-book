@@ -177,6 +177,7 @@ function renderTodayHome(main){
   const wideListHtml = (!todayRunOn && todayWideListOn()) ? todayReadOnlyListHtml(todayModel) : '';
 
   main.innerHTML = `
+    ${(!todayRunOn && typeof dailyTextBannerHtml === 'function') ? dailyTextBannerHtml() : ''}
     ${todayRunOn ? '' : '<div class="today-cols"><div class="today-left">'}
     ${(!todayRunOn && typeof msgBannerHtml === 'function') ? msgBannerHtml(false) : ''}
     ${(!todayRunOn && typeof retentionBannerHtml === 'function') ? retentionBannerHtml() : ''}

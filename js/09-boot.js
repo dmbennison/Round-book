@@ -1168,6 +1168,14 @@ async function runSelfTests(){
     yes('published: gutters and fascias are never included', !JSON.stringify(pub).includes('gutters') && !JSON.stringify(pub).includes('fascias'));
     eq('published: extras, fronts only %, every-N-weeks and minimum', [pub.extras, pub.frontsOnlyPct, pub.longGapWeeks, pub.longGapPct, pub.minPrice], [{ conservatory: 5, extension: 4, garageDoor: 3 }, 50, 8, 25, null]);
   });
+  group('Today’s text banner: what the worker sends is kept to plain text and a wol.jw.org link', () => {
+    eq('a normal day', dailyTextClean({ title: 'Tuesday, December 29', theme: 'He gave gifts in men.—Eph. 4:8.', paras: ['One.', ' Two. '], url: 'https://wol.jw.org/en/wol/h/r1/lp-e/2026/12/29' }),
+      { title: 'Tuesday, December 29', theme: 'He gave gifts in men.—Eph. 4:8.', paras: ['One.', 'Two.'], url: 'https://wol.jw.org/en/wol/h/r1/lp-e/2026/12/29' });
+    eq('no theme text, nothing to show', [dailyTextClean(null), dailyTextClean({ theme: '   ' }), dailyTextClean({ theme: 5 }), dailyTextClean({ error: 'could not read the page' })], [null, null, null, null]);
+    eq('a link to anywhere else, or one with odd characters, is dropped', [dailyTextClean({ theme: 'x', url: 'https://evil.example/x' }).url, dailyTextClean({ theme: 'x', url: "https://wol.jw.org/a'b" }).url, dailyTextClean({ theme: 'x', url: 'javascript:alert(1)' }).url], ['', '', '']);
+    eq('too many or too long paragraphs are cut back', [dailyTextClean({ theme: 'x', paras: Array(20).fill('p') }).paras.length, dailyTextClean({ theme: 'x', paras: ['a'.repeat(5000)] }).paras[0].length, dailyTextClean({ theme: 'x'.repeat(900) }).theme.length], [8, 2500, 400]);
+    eq('the day’s page on JW.ORG', dailyTextUrl('2027-01-05'), 'https://wol.jw.org/en/wol/h/r1/lp-e/2027/1/5');
+  });
   group('Enquiries: postcode, property type, bedrooms and conservatory', () => {
     const e = enqClean({ name: 'A', services: ['Window cleaning'], postcode: 'ne34 6xx', propertyType: 'Semi-detached', bedrooms: '3', conservatory: 'Yes' }, 'i1', 1);
     eq('read: postcode tidied to capitals, the rest kept', [e.postcode, e.propertyType, e.bedrooms, e.conservatory], ['NE34 6XX', 'Semi-detached', '3', 'Yes']);

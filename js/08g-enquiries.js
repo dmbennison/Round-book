@@ -1117,3 +1117,87 @@ function enquiriesTurnOff(){
     }
   });
 }
+
+/* ---------- today's text: the banner across the top of Today ---------- */
+/* "Examining the Scriptures Daily" from wol.jw.org, read once a day by your Cloudflare worker (it is private to your app, using the same
+   token as the rest) and kept on this device for the day. A strip across the top of Today, above the hero, shows the day's theme text;
+   tapping it opens the full text and comments, with a link to read it on JW.ORG. The text is © Watch Tower Bible and Tract Society of
+   Pennsylvania, so it is shown with credit and a link back, not stored in your data or backups. It needs website enquiries to be set up
+   (the worker is the same one) and can be hidden on a device in Settings. If the worker can't fetch it, the strip is just a link to
+   the day's page on JW.ORG. */
+const DAILY_TEXT_KEY = 'roundBookDailyText';              // '0' = hidden on this device
+const DAILY_TEXT_CACHE_KEY = 'roundBookDailyTextCache';   // { date, data } for the day it was read
+let dailyTextState = { date: '', status: 'idle', data: null, at: 0 };
+function dailyTextOn(){ try{ return localStorage.getItem(DAILY_TEXT_KEY) !== '0'; }catch(e){ return true; } }
+function setDailyText(on){
+  try{ localStorage.setItem(DAILY_TEXT_KEY, on ? '1' : '0'); }catch(e){}
+  if(typeof openSettings === 'function') openSettings();
+}
+function dailyTextUrl(iso){ const p = String(iso).split('-').map(Number); return `https://wol.jw.org/en/wol/h/r1/lp-e/${p[0]}/${p[1]}/${p[2]}`; }
+// What the worker sent, kept to plain text of sensible length; the link only if it really is a wol.jw.org page.
+function dailyTextClean(j){
+  if(!j || typeof j.theme !== 'string' || !j.theme.trim()) return null;
+  const s = (v, n) => String(v == null ? '' : v).slice(0, n);
+  return { title: s(j.title, 60), theme: s(j.theme, 400).trim(),
+    paras: (Array.isArray(j.paras) ? j.paras : []).slice(0, 8).map(p => s(p, 2500).trim()).filter(Boolean),
+    url: /^https:\/\/wol\.jw\.org\/[A-Za-z0-9\/._~%?=&#-]*$/.test(j.url || '') ? String(j.url) : '' };
+}
+function dailyTextCached(){
+  const d = todayISO();
+  if(dailyTextState.date === d && dailyTextState.data) return dailyTextState.data;
+  try{
+    const c = JSON.parse(localStorage.getItem(DAILY_TEXT_CACHE_KEY) || 'null');
+    const clean = c && c.date === d ? dailyTextClean(c.data) : null;
+    if(clean){ dailyTextState = { date: d, status: 'ok', data: clean, at: Date.now() }; return clean; }
+  }catch(e){}
+  return null;
+}
+async function dailyTextFetch(){
+  const cfg = enqCfg(), d = todayISO();
+  if(!cfg || dailyTextState.status === 'loading') return;
+  if(dailyTextState.date === d && dailyTextState.status === 'fail' && Date.now() - dailyTextState.at < 30 * 60 * 1000) return; // try again at most every half hour
+  dailyTextState = { date: d, status: 'loading', data: null, at: Date.now() };
+  try{
+    const r = await enqApi(cfg, 'GET', '/dailytext?date=' + d);
+    const clean = r.ok ? dailyTextClean(r.json) : null;
+    if(clean){
+      dailyTextState = { date: d, status: 'ok', data: clean, at: Date.now() };
+      try{ localStorage.setItem(DAILY_TEXT_CACHE_KEY, JSON.stringify({ date: d, data: clean })); }catch(e){}
+    } else dailyTextState = { date: d, status: 'fail', data: null, at: Date.now() };
+  }catch(e){ dailyTextState = { date: d, status: 'fail', data: null, at: Date.now() }; }
+  if(currentTab === 'today' && typeof todayRunOn !== 'undefined' && !todayRunOn) render();
+}
+// The strip for the top of Today (empty when hidden, not set up, or still being fetched).
+function dailyTextBannerHtml(){
+  if(!dailyTextOn() || !enqCfg()) return '';
+  const box = 'display:flex; align-items:center; gap:10px; width:100%; margin:0 0 10px; padding:10px 12px; border-radius:12px; border:none; background:var(--blue-dim); color:var(--blue-deep); text-align:left; font:inherit; cursor:pointer;';
+  const t = dailyTextCached();
+  if(!t){
+    dailyTextFetch();
+    if(dailyTextState.status !== 'fail') return '';
+    return `<button type="button" style="${box}" onclick="window.open('${dailyTextUrl(todayISO())}', '_blank', 'noopener')">
+      <span style="font-size:1.125rem; line-height:1;">\u{1F4D6}</span>
+      <span style="flex:1; min-width:0; font-size:0.875rem; font-weight:800;">Today’s text on JW.ORG</span><span aria-hidden="true" style="opacity:0.6;">\u203A</span></button>`;
+  }
+  return `<button type="button" style="${box}" onclick="dailyTextOpen()" aria-label="Today’s text: ${escapeAttr(t.theme)}">
+    <span style="font-size:1.125rem; line-height:1;">\u{1F4D6}</span>
+    <span style="flex:1; min-width:0;"><span style="display:block; font-size:0.6875rem; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; opacity:0.75;">Today’s text</span>
+      <span style="display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:0.875rem; font-weight:700; line-height:1.35;">${escapeHtml(t.theme)}</span></span>
+    <span aria-hidden="true" style="opacity:0.6;">\u203A</span></button>`;
+}
+function dailyTextOpen(){
+  const t = dailyTextCached();
+  if(!t) return;
+  const url = t.url || dailyTextUrl(todayISO());
+  openSheet(`
+    <div class="sheet-head">
+      <h2 style="flex:1; min-width:0;">Today’s text</h2>
+      <button class="sheet-close" onclick="closeSheet()" aria-label="Close">✕</button>
+    </div>
+    ${t.title ? `<div style="font-size:0.75rem; font-weight:800; letter-spacing:0.04em; text-transform:uppercase; color:var(--ink-muted); margin:0 2px 6px;">${escapeHtml(t.title)}</div>` : ''}
+    <div style="font-size:1.0625rem; font-weight:800; line-height:1.45; margin:0 2px 12px; overflow-wrap:anywhere;">${escapeHtml(t.theme)}</div>
+    ${t.paras.map(p => `<p style="font-size:0.9375rem; line-height:1.6; margin:0 2px 10px; overflow-wrap:anywhere;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')}
+    <div style="font-size:0.6875rem; color:var(--ink-muted); line-height:1.5; margin:12px 2px 12px;">Examining the Scriptures Daily, from JW.ORG. © Watch Tower Bible and Tract Society of Pennsylvania.</div>
+    <button class="btn-primary" style="width:100%;" onclick="window.open('${url}', '_blank', 'noopener')">Read it on JW.ORG</button>
+  `);
+}

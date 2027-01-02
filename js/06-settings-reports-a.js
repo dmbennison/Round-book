@@ -296,6 +296,12 @@ function openSettings(){
       <button class="seg-btn ${themeMode==='dark'?'active':''}" onclick="setThemeMode('dark')">🌙 Dark</button>
       <button class="seg-btn ${themeMode==='auto'?'active':''}" onclick="setThemeMode('auto')">🌓 Auto</button>
     </div>
+    <div class="section-label">Today’s text banner</div>
+    <div class="seg-row">
+      <button class="seg-btn ${dailyTextOn()?'active':''}" onclick="setDailyText(true)">📖 Show on Today</button>
+      <button class="seg-btn ${dailyTextOn()?'':'active'}" onclick="setDailyText(false)">Hide</button>
+    </div>
+    <div style="font-size:0.75rem; color:var(--ink-muted); line-height:1.45; margin:6px 2px 4px;">“Examining the Scriptures Daily” from JW.ORG across the top of Today. This device only. Needs website enquiries set up.</div>
     <div class="section-label">Text size</div>
     <div style="display:flex; align-items:center; gap:10px; margin:4px 2px 16px;">
       <span style="font-size:0.75rem; color:var(--ink-muted); flex-shrink:0;">A</span>
