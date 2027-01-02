@@ -4,6 +4,14 @@ ROUND BOOK - RELEASE NOTES
 Newest first. This file is not part of the app and is not loaded by it; it ships alongside the code files.
 To add a release: raise APP_VERSION in js/01-data.js and CACHE_NAME in sw.js to the same number, then put a new entry at the top of this list.
 
+Version 1.397
+  - Today's text banner: a strip across the top of Today, above the round tile, showing the day's text from "Examining the Scriptures
+    Daily" on JW.ORG. Tap it to open the full text and comments in a pop-up with a "Read it on JW.ORG" button and the copyright credit.
+    Your Cloudflare worker reads the day's page from wol.jw.org once a day and the app keeps it on the device for the day; it is private to
+    your app (it uses the same token as the rest), and is not saved in your data or backups. If it can't be read the strip is a link to the
+    day's page on JW.ORG instead, retrying at most every half hour. Hide or show it in Settings (this device only). Not shown while a run
+    is going. Needs the newest worker.js on Cloudflare and website enquiries set up. User guide updated and tests added
+
 Version 1.396
   - The "From my rates" box on a customer and on a quote now shows the price for every 4 weeks and for every 8 weeks side by side (the
     8-weekly price includes your extra % for cleaning less often, with the amount shown). On a customer, "Use" puts that price in and
